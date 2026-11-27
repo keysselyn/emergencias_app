@@ -8,7 +8,7 @@ Asistente de IA para la Historia Clínica de Emergencia.
 
       IA_API_KEY=gsk_...                                  (obligatorio para activar)
       IA_BASE_URL=https://api.groq.com/openai/v1          (opcional)
-      IA_MODEL=llama-3.3-70b-versatile                    (opcional)
+      IA_MODEL=qwen/qwen3.8-27b                           (opcional)
 
 - Sin dependencias nuevas: usa urllib de la biblioteca estándar.
 - PRIVACIDAD: sólo se envían datos clínicos. Nunca nombre, apodo, cédula, NSS,
@@ -25,7 +25,7 @@ import urllib.error
 import urllib.request
 
 BASE_URL = os.getenv("IA_BASE_URL", "https://api.groq.com/openai/v1").rstrip("/")
-MODELO = os.getenv("IA_MODEL", "llama-3.3-70b-versatile")
+MODELO = os.getenv("IA_MODEL", "qwen/qwen3.8-27b")
 TIMEOUT = int(os.getenv("IA_TIMEOUT", "40"))
 
 
@@ -177,9 +177,14 @@ def _chat(mensajes: list, max_tokens: int = 900, json_mode: bool = False) -> str
     except (urllib.error.URLError, TimeoutError, OSError):
         raise IAError("No se pudo conectar con el servicio de IA. Intente de nuevo.")
     try:
-        return (data["choices"][0]["message"]["content"] or "").strip()
+        texto = data["choices"][0]["message"]["content"] or ""
     except (KeyError, IndexError, TypeError):
         raise IAError("Respuesta inesperada del servicio de IA.")
+    # Algunos modelos incluyen su razonamiento interno entre <think>...</think>
+    texto = re.sub(r"<think>.*?</think>", "", texto, flags=re.S | re.I).strip()
+    if not texto:
+        raise IAError("La IA no devolvió texto. Intente de nuevo.")
+    return texto
 
 
 # ----------------------------------------------------------------------
