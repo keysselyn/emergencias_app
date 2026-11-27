@@ -224,6 +224,16 @@ def user_hospital_scope():
 # CONTEXT PROCESSOR
 # ==============================
 @app.context_processor
+def inject_static_version():
+    """Versión de app.css (fecha del archivo) para que el navegador no use una copia vieja."""
+    try:
+        v = int(os.path.getmtime(os.path.join(app.static_folder, "app.css")))
+    except OSError:
+        v = 0
+    return dict(STATIC_V=v)
+
+
+@app.context_processor
 def inject_choices():
     """Hace disponibles los hospitales activos en todas las plantillas."""
     try:

@@ -29,7 +29,7 @@
     <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
 
     <!-- Estilos mobile-first -->
-    <link rel="stylesheet" href="{{ url_for('static', filename='app.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='app.css', v=STATIC_V) }}">
   </head>
   <body>
     <!-- Topbar minimal -->
@@ -222,7 +222,7 @@
 
 
       <!-- Más (dropup con opciones según rol) -->
-      <div class="dropup flex-fill text-center">
+      <div class="dropup text-center">
         <a class="nav-link dropdown-toggle
                   {% if request.path.startswith('/hospitales')
                         or request.path.startswith('/usuarios')

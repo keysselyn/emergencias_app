@@ -40,21 +40,57 @@ html, body {
 }
 .kpi-dot { width: 10px; height: 10px; border-radius: 999px; background: var(--brand); display: inline-block; }
 
-/* Bottom Nav tipo tabs */
+/* Bottom Nav tipo tabs — se adapta a cualquier número de botones (siempre en una fila) */
 .bottom-nav {
   position: fixed; bottom: 0; left: 0; right: 0; z-index: 1030;
   background: var(--card);
   border-top: 1px solid rgba(0,0,0,.06);
-  display: grid; grid-template-columns: repeat(6, 1fr);
-  padding: .35rem .5rem; gap: .25rem;
+  box-shadow: 0 -4px 16px rgba(9, 17, 33, .05);
+  display: flex; flex-wrap: nowrap; align-items: stretch; gap: .25rem;
+  padding: .3rem .5rem;
+  padding-bottom: calc(.3rem + env(safe-area-inset-bottom)); /* iPhone con barra de gestos */
 }
-.bottom-nav a {
+.bottom-nav > a,
+.bottom-nav > .dropup {
+  flex: 1 1 0; min-width: 0;          /* todos del mismo ancho, ninguno salta de fila */
+}
+.bottom-nav > a, .bottom-nav > .dropup > a {
   text-decoration: none; color: var(--muted);
-  display: flex; flex-direction: column; align-items: center; gap: .2rem;
-  font-size: .78rem; padding: .35rem .25rem; border-radius: 12px;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .15rem;
+  font-size: .75rem; line-height: 1.1; padding: .35rem .15rem; border-radius: 12px;
+  height: 100%;
+  transition: background-color .15s, color .15s;
 }
-.bottom-nav a.active { color: var(--brand); background: rgba(13,110,253,.08); }
-.bottom-spacer { height: 68px; } /* espacio para que el contenido no quede detrás */
+.bottom-nav > a > span, .bottom-nav > .dropup > a > span {
+  max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.bottom-nav > a:hover, .bottom-nav > .dropup > a:hover { color: var(--brand); }
+.bottom-nav > a.active, .bottom-nav > .dropup > a.active { color: var(--brand); background: rgba(13,110,253,.08); }
+.bottom-nav .dropdown-toggle::after { display: none; } /* sin flechita bajo "Más" */
+.bottom-spacer { height: calc(72px + env(safe-area-inset-bottom)); } /* espacio para que el contenido no quede detrás */
+
+/* Teléfonos pequeños: un poco más compacto */
+@media (max-width: 380px) {
+  .bottom-nav { gap: 0; padding-inline: .25rem; }
+  .bottom-nav > a, .bottom-nav > .dropup > a { font-size: .68rem; padding-inline: .05rem; }
+  .bottom-nav > a .fs-5, .bottom-nav > .dropup > a .fs-5 { font-size: 1.1rem !important; }
+}
+
+/* Tablet: mismo diseño del móvil, pero centrado y con ancho máximo */
+@media (min-width: 576px) {
+  .bottom-nav { justify-content: center; }
+  .bottom-nav > a,
+  .bottom-nav > .dropup { flex: 0 1 120px; }
+}
+
+/* Escritorio: icono y texto en una línea */
+@media (min-width: 992px) {
+  .bottom-nav { padding-inline: 1rem; }
+  .bottom-nav > a,
+  .bottom-nav > .dropup { flex: 0 1 150px; }
+  .bottom-nav > a, .bottom-nav > .dropup > a { flex-direction: row; gap: .45rem; font-size: .85rem; padding: .55rem .75rem; }
+  .bottom-spacer { height: 64px; }
+}
 
 /* FAB */
 .fab {
