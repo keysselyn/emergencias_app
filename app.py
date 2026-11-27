@@ -220,6 +220,44 @@ def user_hospital_scope():
     return current_user.hospital
 
 
+def requiere(permiso, mensaje):
+    """Exige un permiso de permisos.py (p. ej. modulos_ver) para entrar a la ruta."""
+
+    def deco(fn):
+        @wraps(fn)
+        def wrapper(*args, **kwargs):
+            if not current_user.is_authenticated:
+                return redirect(url_for("login"))
+            if not permiso(current_user):
+                flash(mensaje, "danger")
+                return redirect(url_for("index"))
+            return fn(*args, **kwargs)
+
+        return wrapper
+
+    return deco
+
+
+import permisos as P  # noqa: E402
+
+VER_MODULOS = requiere(P.modulos_ver, "Su rol no tiene acceso a guardias ni internamientos.")
+CREAR_MODULOS = requiere(P.modulos_crear, "Su rol sólo puede consultar; no puede crear ni editar.")
+TOTAL_MODULOS = requiere(
+    P.modulos_total, "Sólo el gerente de emergencias o un administrador puede hacer esto."
+)
+
+
+@app.context_processor
+def inject_permisos_modulos():
+    if not current_user.is_authenticated:
+        return dict(mod_ver=False, mod_crear=False, mod_total=False)
+    return dict(
+        mod_ver=P.modulos_ver(current_user),
+        mod_crear=P.modulos_crear(current_user),
+        mod_total=P.modulos_total(current_user),
+    )
+
+
 # ==============================
 # CONTEXT PROCESSOR
 # ==============================
@@ -1831,6 +1869,7 @@ def usuarios_eliminar(u_id):
 # ======================================================================
 @app.route("/guardias")
 @login_required
+@VER_MODULOS
 def guardias_list():
     f_hospital = (request.args.get("hospital") or "").strip()
     f_desde = request.args.get("desde")
@@ -1940,6 +1979,7 @@ def guardias_list():
 
 @app.route("/guardias/nuevo", methods=["GET", "POST"])
 @login_required
+@CREAR_MODULOS
 def guardias_nuevo():
     if request.method == "POST":
         try:
@@ -2011,6 +2051,7 @@ def guardias_nuevo():
 
 @app.route("/guardias/editar/<int:g_id>", methods=["GET", "POST"])
 @login_required
+@CREAR_MODULOS
 def guardias_editar(g_id):
     g = GuardiaEmergencia.query.get_or_404(g_id)
 
@@ -2092,7 +2133,7 @@ def guardias_editar(g_id):
 
 @app.route("/guardias/eliminar/<int:g_id>", methods=["POST"])
 @login_required
-@hospital_admin_required
+@TOTAL_MODULOS
 def guardias_eliminar(g_id):
     g = GuardiaEmergencia.query.get_or_404(g_id)
 
@@ -2113,6 +2154,7 @@ def guardias_eliminar(g_id):
 # ======================================================================
 @app.route("/guardias/<int:g_id>/pdf")
 @login_required
+@VER_MODULOS
 def guardias_pdf(g_id):
     g = GuardiaEmergencia.query.get_or_404(g_id)
 
@@ -2139,6 +2181,7 @@ def guardias_pdf(g_id):
 # ======================================================================
 @app.route("/api/guardia_por_dia", methods=["GET"])
 @login_required
+@VER_MODULOS
 def api_guardia_por_dia():
     fecha_str = request.args.get("fecha", "").strip()
     if not fecha_str:
@@ -2201,6 +2244,7 @@ def api_guardia_por_dia():
 # ======================================================================
 @app.route("/internamientos")
 @login_required
+@VER_MODULOS
 def internamientos_list():
     f_hospital = (request.args.get("hospital") or "").strip()
     f_desde = request.args.get("desde")
@@ -2279,6 +2323,7 @@ def internamientos_list():
 
 @app.route("/internamientos/nuevo", methods=["GET", "POST"])
 @login_required
+@CREAR_MODULOS
 def internamientos_nuevo():
     if request.method == "POST":
         try:
@@ -2344,6 +2389,7 @@ def internamientos_nuevo():
 
 @app.route("/internamientos/editar/<int:i_id>", methods=["GET", "POST"])
 @login_required
+@CREAR_MODULOS
 def internamientos_editar(i_id):
     ir = Internamiento.query.get_or_404(i_id)
 
@@ -2402,6 +2448,7 @@ def internamientos_editar(i_id):
 
 @app.route("/internamientos/eliminar/<int:i_id>", methods=["POST"])
 @login_required
+@TOTAL_MODULOS
 def internamientos_eliminar(i_id):
     ir = Internamiento.query.get_or_404(i_id)
 
@@ -2418,6 +2465,7 @@ def internamientos_eliminar(i_id):
 
 @app.route("/internamientos/pdf")
 @login_required
+@VER_MODULOS
 def internamientos_pdf():
     scope_hosp = user_hospital_scope()
     hospital_param = (request.args.get("hospital") or "").strip()
@@ -2596,7 +2644,7 @@ def internamientos_pdf():
 # ======================================================================
 @app.route("/guardias/calendario")
 @login_required
-@hospital_admin_required
+@TOTAL_MODULOS
 def guardias_calendario():
     try:
         anio = int(request.args.get("anio", now_local().year))
@@ -2612,7 +2660,7 @@ def guardias_calendario():
 
     hospital = current_user.hospital
 
-    medicos = User.query.filter_by(hospital=hospital).order_by(User.nombre.asc()).all()
+    medicos = User.query.filter_by(hospital=hospital, rol="medico").order_by(User.nombre.asc()).all()
 
     palette = [
         "#0d6efd",
@@ -2679,7 +2727,7 @@ def guardias_calendario():
 
 @app.route("/guardias/calendario/guardar-dia", methods=["POST"])
 @login_required
-@hospital_admin_required
+@TOTAL_MODULOS
 def guardar_guardias_dia():
     hospital = current_user.hospital
 
@@ -2705,7 +2753,7 @@ def guardar_guardias_dia():
     except ValueError:
         ids_seleccionados = set()
 
-    medicos = User.query.filter_by(hospital=hospital).all()
+    medicos = User.query.filter_by(hospital=hospital, rol="medico").all()
 
     for m in medicos:
         asign = GuardiaCalendarioMensual.query.filter_by(
@@ -2741,7 +2789,7 @@ def guardar_guardias_dia():
 
 @app.route("/guardias/calendario/guardar-medicos", methods=["POST"])
 @login_required
-@hospital_admin_required
+@TOTAL_MODULOS
 def guardar_guardias_medicos():
     hospital = current_user.hospital
 
@@ -2755,7 +2803,7 @@ def guardar_guardias_medicos():
     except ValueError:
         mes = now_local().month
 
-    medicos = User.query.filter_by(hospital=hospital).order_by(User.nombre.asc()).all()
+    medicos = User.query.filter_by(hospital=hospital, rol="medico").order_by(User.nombre.asc()).all()
 
     for m in medicos:
         key = f"dias_{m.id}"
@@ -2802,6 +2850,7 @@ def guardar_guardias_medicos():
 # ======================================================================
 @app.route("/guardias/calendario_pdf")
 @login_required
+@VER_MODULOS
 def guardias_calendario_pdf():
     """
     PDF institucional de calendario de guardias:

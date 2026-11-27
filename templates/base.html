@@ -192,6 +192,7 @@
         <span>Sala Emerg.</span>
       </a>
 
+      {% if mod_ver %}
       <!-- Guardias de emergencia -->
       <a href="{{ url_for('guardias_list') }}"
          class="{% if request.path.startswith('/guardias') %}active{% endif %}">
@@ -205,6 +206,7 @@
         <i class="bi bi-person-vcard fs-5"></i>
         <span>Internamientos</span>
       </a>
+      {% endif %}
 
       
 {% if current_user.is_admin or current_user.is_hospital_admin %}

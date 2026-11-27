@@ -99,6 +99,33 @@ def ve_firmadas(u) -> bool:
 
 
 # ----------------------------------------------------------------------
+#   Módulos Guardias e Internamientos
+#
+#   | Rol                                   | Ver | Crear/editar | Borrar + calendario |
+#   |---------------------------------------|-----|--------------|---------------------|
+#   | Médico                                | Sí  | Sí           | No                  |
+#   | Gerente de emergencias                | Sí  | Sí           | Sí (control total)  |
+#   | Director, auditoría, facturación      | Sí  | No           | No                  |
+#   | Enfermera / sin rol                   | No  | No           | No                  |
+#   | Administrador general o de hospital   | Sí  | Sí           | Sí                  |
+# ----------------------------------------------------------------------
+MODULOS_VER = {"medico", "gerente_emergencias", "director", "auditoria"} | FACTURACION
+MODULOS_CREAR = {"medico", "gerente_emergencias"}
+
+
+def modulos_ver(u) -> bool:
+    return rol(u) in MODULOS_VER or _es_admin(u)
+
+
+def modulos_crear(u) -> bool:
+    return rol(u) in MODULOS_CREAR or _es_admin(u)
+
+
+def modulos_total(u) -> bool:
+    return rol(u) == "gerente_emergencias" or _es_admin(u)
+
+
+# ----------------------------------------------------------------------
 #   Turno de guardia
 # ----------------------------------------------------------------------
 def dia_de_guardia(ahora=None):
