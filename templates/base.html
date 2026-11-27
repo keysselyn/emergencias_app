@@ -90,13 +90,7 @@
                 {{ current_user.nombre }} {{ current_user.apellido }}
               </span>
               <span class="small user-role">
-                {% if current_user.is_admin %}
-                  Admin general
-                {% elif current_user.is_hospital_admin %}
-                  Admin de hospital
-                {% else %}
-                  Usuario
-                {% endif %}
+                {{ rol_nombre(current_user) }}
               </span>
             </span>
 
@@ -109,13 +103,7 @@
                 {{ current_user.nombre }} {{ current_user.apellido }}
               </div>
               <div class="text-muted">
-                {% if current_user.is_admin %}
-                  Admin general
-                {% elif current_user.is_hospital_admin %}
-                  Admin de hospital
-                {% else %}
-                  Usuario
-                {% endif %}
+                {{ rol_nombre(current_user) }}
               </div>
               {% if current_user.hospital %}
               <div class="small mt-1">

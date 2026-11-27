@@ -12,18 +12,60 @@
 <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
   <div>
     <h4 class="mb-0"><i class="bi bi-clipboard2-pulse me-1"></i> Sala de Emergencia</h4>
-    <div class="text-muted small">Historia Clínica DEM-FOCEAS-001 · cola ordenada por prioridad de triaje</div>
+    <div class="text-muted small">
+      Historia Clínica DEM-FOCEAS-001 · {{ rol_nombre(current_user) }}
+    </div>
   </div>
+  {% if p_admision %}
   <a href="{{ url_for('hc.nuevo') }}" class="btn btn-primary">
     <i class="bi bi-person-plus me-1"></i> Admisión de paciente
   </a>
+  {% endif %}
 </div>
 
-{% if not es_medico %}
+{# ───── Turno de guardia ───── #}
+{% if es_medico %}
+  {% if en_turno %}
+    <div class="alert alert-success py-2 small d-flex align-items-center gap-2">
+      <i class="bi bi-shield-check fs-5"></i>
+      <div>Usted está de turno en la guardia del {{ dia_guardia.strftime('%d/%m/%Y') }}. Puede llenar y firmar historias.</div>
+    </div>
+  {% else %}
+    <div class="alert alert-warning">
+      <div class="fw-semibold mb-1"><i class="bi bi-calendar-x me-1"></i>
+        Usted no aparece de turno en la guardia del {{ dia_guardia.strftime('%d/%m/%Y') }}.</div>
+      <div class="small mb-2">
+        De turno según el calendario:
+        {% for m in medicos_turno %}<strong>{{ nombre_usuario(m) }}</strong>{% if not loop.last %}, {% endif %}{% else %}<em>nadie programado</em>{% endfor %}.
+        Si usted cubre la guardia, regístrelo (queda en auditoría).
+      </div>
+      <form method="post" action="{{ url_for('hc.sustituir') }}" class="row g-2 align-items-end">
+        <div class="col-md-4">
+          <label class="form-label small mb-0">Sustituye a</label>
+          <select name="sustituye_a" class="form-select form-select-sm">
+            <option value="">— No aparece / otro —</option>
+            {% for m in medicos_turno %}<option value="{{ m.id }}">{{ nombre_usuario(m) }}</option>{% endfor %}
+          </select>
+        </div>
+        <div class="col-md-5">
+          <label class="form-label small mb-0">Motivo</label>
+          <input name="motivo" class="form-control form-control-sm" placeholder="Ej.: cambio de guardia, licencia médica">
+        </div>
+        <div class="col-md-3">
+          <button class="btn btn-warning btn-sm w-100"><i class="bi bi-person-check me-1"></i>Cubro la guardia de hoy</button>
+        </div>
+      </form>
+    </div>
+  {% endif %}
+{% endif %}
+
+{% if (p_comentar or es_medico) and sustituciones %}
 <div class="alert alert-light border small py-2">
-  <i class="bi bi-info-circle me-1"></i>
-  Para firmar historias, el médico debe tener su <strong>exequátur</strong> registrado en
-  <a href="{{ url_for('perfil') }}">Mi perfil</a>.
+  <i class="bi bi-arrow-left-right me-1"></i><strong>Sustituciones de la guardia {{ dia_guardia.strftime('%d/%m/%Y') }}:</strong>
+  {% for s in sustituciones %}
+    {{ nombre_usuario(s.medico) }}{% if s.sustituye_a %} por {{ nombre_usuario(s.sustituye_a) }}{% endif %}{% if s.motivo %} ({{ s.motivo }}){% endif %}
+    · {{ s.created_at.strftime('%I:%M %p').lower() }}{% if not loop.last %}; {% endif %}
+  {% endfor %}
 </div>
 {% endif %}
 
@@ -40,20 +82,36 @@
           Exp. {{ h.expediente or '—' }}
           {% if h.paciente_documento %} · {{ h.paciente_documento }}{% endif %}
           · Llegó {{ h.llegada_at.strftime('%I:%M %p').lower() }}
+          {% if h.estado != 'correccion' %}
           · <span class="espera-min {% if mins > 60 %}text-danger fw-semibold{% endif %}">{{ mins // 60 }}h {{ '%02d' % (mins % 60) }}m</span>
-          {% if h.estado == 'atencion' and h.medico %} · <i class="bi bi-person-badge"></i> {{ nombre_usuario(h.medico) }}{% endif %}
+          {% endif %}
+          {% if h.medico and h.estado != 'espera' %} · <i class="bi bi-person-badge"></i> {{ nombre_usuario(h.medico) }}{% endif %}
         </div>
       </div>
       <div class="d-flex gap-1 flex-shrink-0">
-        <a class="btn btn-sm btn-outline-secondary" title="Editar admisión"
-           href="{{ url_for('hc.editar_admision', hc_id=h.id) }}"><i class="bi bi-pencil"></i></a>
-        <a class="btn btn-sm btn-primary" href="{{ url_for('hc.atender', hc_id=h.id) }}">
-          <i class="bi bi-heart-pulse me-1"></i>{{ 'Atender' if h.estado == 'espera' else 'Continuar' }}
-        </a>
+        {% if p_admision and h.estado != 'firmada' %}
+          <a class="btn btn-sm btn-outline-secondary" title="Datos generales y personales"
+             href="{{ url_for('hc.editar_admision', hc_id=h.id) }}"><i class="bi bi-pencil"></i></a>
+        {% endif %}
+        {% if puede_llenar(h) %}
+          <a class="btn btn-sm {{ 'btn-danger' if h.estado == 'correccion' else 'btn-primary' }}" href="{{ url_for('hc.atender', hc_id=h.id) }}">
+            <i class="bi bi-heart-pulse me-1"></i>{{ {'espera': 'Atender', 'atencion': 'Continuar', 'correccion': 'Corregir'}[h.estado] }}
+          </a>
+        {% elif p_ver %}
+          <a class="btn btn-sm btn-outline-primary" href="{{ url_for('hc.ver', hc_id=h.id) }}"><i class="bi bi-eye me-1"></i>Ver</a>
+        {% endif %}
       </div>
     </div>
   </div>
 {% endmacro %}
+
+{% if en_correccion and (p_ver or es_medico) %}
+<h6 class="text-uppercase small text-danger mb-2">
+  <i class="bi bi-arrow-return-left"></i> Devueltas para corrección <span class="badge bg-danger">{{ en_correccion|length }}</span>
+</h6>
+{% for h in en_correccion %}{{ tarjeta(h) }}{% endfor %}
+<div class="mb-3"></div>
+{% endif %}
 
 <div class="row g-3">
   <div class="col-lg-6">
@@ -74,6 +132,7 @@
   </div>
 </div>
 
+{% if p_firmadas %}
 <hr class="my-4">
 
 <div class="d-flex flex-wrap align-items-end justify-content-between gap-2 mb-2">
@@ -95,7 +154,7 @@
         <div class="fw-semibold text-truncate">{{ h.paciente_nombre }}</div>
         <div class="small text-muted">
           Exp. {{ h.expediente }} · {{ h.llegada_at.strftime('%d/%m/%Y %I:%M %p').lower() }}
-          · Firmó {{ h.firma_nombre }}
+          · Firmó {{ h.firma_nombre }}{% if h.versiones|length > 1 %} · versión {{ h.versiones|length }}{% endif %}
         </div>
       </div>
       <a class="btn btn-sm btn-outline-secondary" href="{{ url_for('hc.ver', hc_id=h.id) }}" title="Ver"><i class="bi bi-eye"></i></a>
@@ -105,6 +164,7 @@
     <div class="list-group-item text-muted small">Sin resultados.</div>
   {% endfor %}
 </div>
+{% endif %}
 
 <script>
   // Refresca la cola cuando llega un paciente nuevo (sin interrumpir si se está escribiendo)

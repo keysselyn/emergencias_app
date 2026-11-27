@@ -59,6 +59,11 @@ class User(UserMixin, db.Model):
     telefono = db.Column(db.String(20), nullable=True)
     email = db.Column(db.String(120), nullable=True)
 
+    # Rol funcional en la sala de emergencia (ver permisos.py):
+    # director, gerente_emergencias, auditoria, encargado_facturacion,
+    # facturador_admision, enfermera, medico
+    rol = db.Column(db.String(30), nullable=True, index=True)
+
     __table_args__ = {
         "mysql_engine": "InnoDB",
         "mysql_charset": "utf8mb4",
@@ -522,3 +527,92 @@ class HistoriaClinicaAudit(db.Model):
         "mysql_charset": "utf8mb4",
         "mysql_collate": "utf8mb4_unicode_ci",
     }
+
+
+class HistoriaClinicaVersion(db.Model):
+    """Copia inmutable de cada firma. Si una historia se devuelve para
+    corrección y se vuelve a firmar, las versiones anteriores se conservan."""
+
+    __tablename__ = "historias_clinicas_versiones"
+
+    id = db.Column(db.Integer, primary_key=True)
+    historia_id = db.Column(
+        db.Integer, db.ForeignKey("historias_clinicas.id"), nullable=False, index=True
+    )
+    historia = db.relationship(
+        "HistoriaClinica",
+        backref=db.backref("versiones", lazy=True, order_by="HistoriaClinicaVersion.numero"),
+    )
+    numero = db.Column(db.Integer, nullable=False)
+    expediente = db.Column(db.String(50), nullable=True)
+    prioridad = db.Column(db.Integer, nullable=True)
+    paciente_nombre = db.Column(db.String(200), nullable=True)
+    datos = db.Column(db.Text, nullable=False)
+    firmado_at = db.Column(db.DateTime, nullable=False)
+    firmado_por_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=True)
+    firma_nombre = db.Column(db.String(255), nullable=True)
+    firma_exequatur = db.Column(db.String(20), nullable=True)
+    firma_hash = db.Column(db.String(64), nullable=False)
+
+    __table_args__ = (
+        db.UniqueConstraint("historia_id", "numero", name="uq_hc_version_numero"),
+        {
+            "mysql_engine": "InnoDB",
+            "mysql_charset": "utf8mb4",
+            "mysql_collate": "utf8mb4_unicode_ci",
+        },
+    )
+
+
+class HistoriaClinicaComentario(db.Model):
+    """Observaciones de director / gerente / auditoría para que el médico corrija."""
+
+    __tablename__ = "historias_clinicas_comentarios"
+
+    id = db.Column(db.Integer, primary_key=True)
+    historia_id = db.Column(
+        db.Integer, db.ForeignKey("historias_clinicas.id"), nullable=False, index=True
+    )
+    historia = db.relationship(
+        "HistoriaClinica",
+        backref=db.backref("comentarios", lazy=True, order_by="HistoriaClinicaComentario.id"),
+    )
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=True)
+    usuario = db.Column(db.String(255), nullable=True)
+    rol = db.Column(db.String(30), nullable=True)
+    texto = db.Column(db.Text, nullable=False)
+    devolvio = db.Column(db.Boolean, default=False, nullable=False)
+    created_at = db.Column(db.DateTime, nullable=False, default=now_local_naive)
+    resuelto_at = db.Column(db.DateTime, nullable=True)
+    resuelto_por = db.Column(db.String(255), nullable=True)
+
+    __table_args__ = {
+        "mysql_engine": "InnoDB",
+        "mysql_charset": "utf8mb4",
+        "mysql_collate": "utf8mb4_unicode_ci",
+    }
+
+
+class GuardiaSustitucion(db.Model):
+    """Médico que declara cubrir la guardia de un día (no está en el calendario)."""
+
+    __tablename__ = "guardias_sustituciones"
+
+    id = db.Column(db.Integer, primary_key=True)
+    hospital = db.Column(db.String(200), nullable=False, index=True)
+    fecha = db.Column(db.Date, nullable=False, index=True)  # día de la guardia
+    medico_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=False, index=True)
+    medico = db.relationship("User", foreign_keys=[medico_id])
+    sustituye_a_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=True)
+    sustituye_a = db.relationship("User", foreign_keys=[sustituye_a_id])
+    motivo = db.Column(db.String(255), nullable=True)
+    created_at = db.Column(db.DateTime, nullable=False, default=now_local_naive)
+
+    __table_args__ = (
+        db.UniqueConstraint("hospital", "fecha", "medico_id", name="uq_sustitucion_dia_medico"),
+        {
+            "mysql_engine": "InnoDB",
+            "mysql_charset": "utf8mb4",
+            "mysql_collate": "utf8mb4_unicode_ci",
+        },
+    )

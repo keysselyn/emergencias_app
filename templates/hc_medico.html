@@ -62,6 +62,21 @@
   </div>
 </div>
 
+{% if comentarios_abiertos %}
+<div class="alert {{ 'alert-danger' if hc.estado == 'correccion' else 'alert-warning' }}">
+  <div class="fw-semibold mb-1">
+    <i class="bi bi-chat-left-text me-1"></i>
+    {% if hc.estado == 'correccion' %}Historia devuelta para corrección.{% else %}Observaciones de revisión.{% endif %}
+    Corrija y vuelva a firmar; la versión anterior queda guardada.
+  </div>
+  <ul class="mb-0 small">
+    {% for c in comentarios_abiertos %}
+      <li><strong>{{ c.usuario }}</strong> ({{ c.rol }}, {{ c.created_at.strftime('%d/%m/%Y %I:%M %p').lower() }}): {{ c.texto }}</li>
+    {% endfor %}
+  </ul>
+</div>
+{% endif %}
+
 <form method="POST" id="hcForm" autocomplete="off">
   <input type="hidden" name="autocompletados" id="autocompletados" value="{{ auto|join(',') }}">
 
@@ -216,7 +231,7 @@
     <a href="{{ url_for('hc.tablero') }}" class="btn btn-outline-secondary">Volver a la cola</a>
     <a href="{{ url_for('hc.pdf', hc_id=hc.id) }}" target="_blank" class="btn btn-outline-secondary"><i class="bi bi-eye"></i> Vista previa</a>
     <button name="accion" value="guardar" class="btn btn-outline-primary"><i class="bi bi-save me-1"></i>Guardar</button>
-    <button name="accion" value="firmar" class="btn btn-primary" {% if not es_medico %}disabled title="Requiere exequátur en su perfil"{% endif %}>
+    <button name="accion" value="firmar" class="btn btn-primary" {% if not puede_firmar %}disabled title="Requiere exequátur en su perfil"{% endif %}>
       <i class="bi bi-pen me-1"></i>Guardar y firmar
     </button>
   </div>

@@ -38,10 +38,14 @@ from flask import (
 )
 from flask_login import current_user, login_required
 
+import permisos as P
 from models import (
     db,
+    GuardiaSustitucion,
     HistoriaClinica,
     HistoriaClinicaAudit,
+    HistoriaClinicaComentario,
+    HistoriaClinicaVersion,
     now_local_naive,
 )
 
@@ -222,10 +226,6 @@ def _audit(hc: HistoriaClinica, accion: str, detalle: str = "") -> None:
     )
 
 
-def _es_medico(u) -> bool:
-    return bool(u and (u.exequatur or "").strip())
-
-
 def _calc_firma_hash(hc: HistoriaClinica) -> str:
     """Huella del contenido firmado: cualquier cambio posterior la invalida."""
     payload = json.dumps(
@@ -342,6 +342,19 @@ def _aplicar_medico(hc: HistoriaClinica, form) -> None:
 
 
 # ======================================================================
+#   PERMISOS (ver permisos.py)
+# ======================================================================
+def _denegar(msg: str, destino: str | None = None):
+    flash(msg, "danger")
+    return redirect(destino or url_for("hc.tablero"))
+
+
+@bp.app_context_processor
+def _ctx_permisos():
+    return dict(rol_nombre=P.rol_nombre, ROLES=P.ROLES)
+
+
+# ======================================================================
 #   VISTAS
 # ======================================================================
 @bp.route("/")
@@ -360,59 +373,105 @@ def tablero():
 
     # Cola: prioridad I primero, luego orden de llegada
     abiertas = (
-        base.filter(HistoriaClinica.estado.in_(["espera", "atencion"]))
-        .order_by(
-            HistoriaClinica.prioridad.asc(),
-            HistoriaClinica.llegada_at.asc(),
-        )
+        base.filter(HistoriaClinica.estado.in_(["espera", "atencion", "correccion"]))
+        .order_by(HistoriaClinica.prioridad.asc(), HistoriaClinica.llegada_at.asc())
         .all()
     )
     en_espera = [h for h in abiertas if h.estado == "espera"]
     en_atencion = [h for h in abiertas if h.estado == "atencion"]
+    en_correccion = [h for h in abiertas if h.estado == "correccion"]
 
-    q_firm = base.filter(HistoriaClinica.estado == "firmada")
-    if buscar:
-        like = f"%{buscar}%"
-        q_firm = q_firm.filter(
-            db.or_(
-                HistoriaClinica.paciente_nombre.ilike(like),
-                HistoriaClinica.paciente_documento.ilike(like),
-                HistoriaClinica.expediente.ilike(like),
+    firmadas = []
+    if P.ve_firmadas(current_user):
+        q_firm = base.filter(HistoriaClinica.estado == "firmada")
+        if buscar:
+            like = f"%{buscar}%"
+            q_firm = q_firm.filter(
+                db.or_(
+                    HistoriaClinica.paciente_nombre.ilike(like),
+                    HistoriaClinica.paciente_documento.ilike(like),
+                    HistoriaClinica.expediente.ilike(like),
+                )
             )
-        )
-    elif f_fecha:
-        q_firm = q_firm.filter(
-            HistoriaClinica.llegada_at >= datetime.combine(f_fecha, datetime.min.time()),
-            HistoriaClinica.llegada_at <= datetime.combine(f_fecha, datetime.max.time()),
-        )
-    firmadas = q_firm.order_by(HistoriaClinica.firmado_at.desc()).limit(50).all()
+        elif f_fecha:
+            q_firm = q_firm.filter(
+                HistoriaClinica.llegada_at >= datetime.combine(f_fecha, datetime.min.time()),
+                HistoriaClinica.llegada_at <= datetime.combine(f_fecha, datetime.max.time()),
+            )
+        firmadas = q_firm.order_by(HistoriaClinica.firmado_at.desc()).limit(50).all()
 
+    hospital_turno = current_user.hospital
+    dia = P.dia_de_guardia()
     return render_template(
         "hc_tablero.html",
         en_espera=en_espera,
         en_atencion=en_atencion,
+        en_correccion=en_correccion,
         firmadas=firmadas,
         PRIORIDADES=PRIORIDADES,
         ahora=now_local_naive(),
         buscar=buscar,
         f_fecha=request.args.get("fecha") or "",
         f_hospital=f_hospital,
-        es_medico=_es_medico(current_user),
         nombre_usuario=_nombre_usuario,
+        p_admision=P.puede_admision(current_user),
+        p_ver=P.puede_ver_clinica(current_user),
+        p_comentar=P.puede_comentar(current_user),
+        p_firmadas=P.ve_firmadas(current_user),
+        es_medico=P.es_medico(current_user),
+        en_turno=P.en_turno(current_user),
+        puede_llenar=lambda h: P.puede_llenar(current_user, h),
+        dia_guardia=dia,
+        medicos_turno=P.medicos_de_calendario(hospital_turno, dia),
+        sustituciones=P.sustituciones_del_dia(hospital_turno, dia),
     )
+
+
+@bp.route("/turno/sustituir", methods=["POST"])
+@login_required
+def sustituir():
+    """El médico que no está en el calendario declara que cubre la guardia."""
+    if not P.es_medico(current_user):
+        return _denegar("Sólo los médicos pueden cubrir guardias.")
+    if not current_user.hospital:
+        return _denegar("Su usuario no tiene hospital asignado.")
+    dia = P.dia_de_guardia()
+    if P.en_turno(current_user):
+        flash("Usted ya está de turno hoy.", "info")
+        return redirect(url_for("hc.tablero"))
+    try:
+        sustituye_a = int(request.form.get("sustituye_a") or 0) or None
+    except ValueError:
+        sustituye_a = None
+    motivo = (request.form.get("motivo") or "").strip()[:255]
+    if not sustituye_a and not motivo:
+        return _denegar("Indique a quién sustituye o el motivo.")
+    db.session.add(
+        GuardiaSustitucion(
+            hospital=current_user.hospital,
+            fecha=dia,
+            medico_id=current_user.id,
+            sustituye_a_id=sustituye_a,
+            motivo=motivo or None,
+        )
+    )
+    db.session.commit()
+    flash(f"Registrado: usted cubre la guardia del {dia:%d/%m/%Y}.", "success")
+    return redirect(url_for("hc.tablero"))
 
 
 @bp.route("/nuevo", methods=["GET", "POST"])
 @login_required
 def nuevo():
     """Admisión: información general, triaje e información personal."""
+    if not P.puede_admision(current_user):
+        return _denegar("Su rol no registra admisiones.")
     if request.method == "POST":
         hospital = current_user.hospital
         if current_user.is_admin and request.form.get("hospital"):
             hospital = request.form.get("hospital")
         if not hospital:
-            flash("Su usuario no tiene hospital asignado.", "danger")
-            return redirect(url_for("hc.tablero"))
+            return _denegar("Su usuario no tiene hospital asignado.")
 
         hc = HistoriaClinica(
             hospital=hospital,
@@ -453,9 +512,13 @@ def nuevo():
 @login_required
 def editar_admision(hc_id):
     hc = _get_hc_or_404(hc_id)
+    if not P.puede_admision(current_user):
+        return _denegar("Su rol no modifica datos de admisión.")
     if hc.firmada:
         flash("La historia ya está firmada y no se puede modificar.", "warning")
-        return redirect(url_for("hc.ver", hc_id=hc.id))
+        if P.puede_ver_clinica(current_user, hc):
+            return redirect(url_for("hc.ver", hc_id=hc.id))
+        return redirect(url_for("hc.tablero"))
 
     if request.method == "POST":
         errores = _aplicar_admision(hc, request.form)
@@ -467,8 +530,7 @@ def editar_admision(hc_id):
             _audit(hc, "editar_admision")
             db.session.commit()
             flash("Datos de admisión actualizados.", "success")
-            nxt = request.form.get("next")
-            if nxt == "medico":
+            if request.form.get("next") == "medico" and P.puede_llenar(current_user, hc):
                 return redirect(url_for("hc.atender", hc_id=hc.id))
             return redirect(url_for("hc.tablero"))
 
@@ -481,27 +543,39 @@ def editar_admision(hc_id):
 @bp.route("/<int:hc_id>/atender", methods=["GET", "POST"])
 @login_required
 def atender(hc_id):
-    """Pantalla del médico."""
+    """Pantalla del médico de turno (o del médico que corrige su historia)."""
     hc = _get_hc_or_404(hc_id)
-    if hc.firmada:
-        return redirect(url_for("hc.ver", hc_id=hc.id))
-
-    if request.method == "GET":
-        if hc.estado == "espera" and _es_medico(current_user):
-            hc.estado = "atencion"
-            hc.atencion_at = now_local_naive()
-            if _es_medico(current_user):
-                hc.medico_id = current_user.id
-            _audit(hc, "inicio_atencion")
-            db.session.commit()
-        elif hc.medico_id and hc.medico_id != current_user.id and _es_medico(current_user):
+    if not P.puede_llenar(current_user, hc):
+        if P.es_medico(current_user) and hc.estado != "firmada":
             flash(
-                f"Este paciente está siendo atendido por {_nombre_usuario(hc.medico)}.",
+                "Sólo el médico de turno puede llenar la historia. Si usted cubre la "
+                "guardia, regístrelo en «Cubro la guardia de hoy».",
                 "warning",
             )
+        if P.puede_ver_clinica(current_user, hc):
+            return redirect(url_for("hc.ver", hc_id=hc.id))
+        if P.puede_admision(current_user) and not hc.firmada:
+            return redirect(url_for("hc.editar_admision", hc_id=hc.id))
+        return _denegar("Su rol no tiene acceso a la parte médica de la historia.")
+
+    if request.method == "GET":
+        if hc.estado == "espera":
+            hc.estado = "atencion"
+            hc.atencion_at = now_local_naive()
+            hc.medico_id = current_user.id
+            _audit(hc, "inicio_atencion")
+            db.session.commit()
+        elif hc.medico_id and hc.medico_id != current_user.id and hc.estado == "atencion":
+            flash(
+                f"Este paciente lo estaba atendiendo {_nombre_usuario(hc.medico)}.",
+                "warning",
+            )
+        d = _datos(hc)
         return render_template(
-            "hc_medico.html", hc=hc, d=_datos(hc), gcs_total=_gcs_total(_datos(hc)),
-            es_medico=_es_medico(current_user), **_ctx_catalogos()
+            "hc_medico.html", hc=hc, d=d, gcs_total=_gcs_total(d),
+            puede_firmar=P.puede_firmar(current_user, hc),
+            comentarios_abiertos=[c for c in hc.comentarios if not c.resuelto_at],
+            **_ctx_catalogos()
         )
 
     # POST
@@ -509,13 +583,13 @@ def atender(hc_id):
     if hc.estado == "espera":
         hc.estado = "atencion"
         hc.atencion_at = now_local_naive()
-    if _es_medico(current_user) and not hc.medico_id:
+    if not hc.medico_id or hc.estado == "atencion":
         hc.medico_id = current_user.id
     hc.updated_at = now_local_naive()
     d = _datos(hc)
     _audit(
         hc,
-        "guardar",
+        "guardar" if hc.estado != "correccion" else "corregir",
         ("Autocompletados: " + ", ".join(d.get("autocompletados", [])))
         if d.get("autocompletados") else "",
     )
@@ -531,11 +605,18 @@ def atender(hc_id):
 @login_required
 def ver(hc_id):
     hc = _get_hc_or_404(hc_id)
+    if not P.puede_ver_clinica(current_user, hc):
+        if P.puede_admision(current_user) and not hc.firmada:
+            return redirect(url_for("hc.editar_admision", hc_id=hc.id))
+        return _denegar("Su rol sólo puede ver historias firmadas o datos de admisión.")
     d = _datos(hc)
     integridad = None
     if hc.firmada:
         integridad = _calc_firma_hash(hc) == hc.firma_hash
-    faltantes = _faltantes(d)
+    versiones = [
+        (v, _calc_firma_hash(_hc_desde_version(hc, v)) == v.firma_hash)
+        for v in hc.versiones
+    ]
     return render_template(
         "hc_ver.html",
         hc=hc,
@@ -543,8 +624,13 @@ def ver(hc_id):
         gcs_total=_gcs_total(d),
         integridad=integridad,
         codigo=codigo_verificacion(hc.firma_hash),
-        faltantes=faltantes,
-        es_medico=_es_medico(current_user),
+        faltantes=_faltantes(d),
+        versiones=versiones,
+        codigo_verificacion=codigo_verificacion,
+        p_llenar=P.puede_llenar(current_user, hc),
+        p_firmar=P.puede_firmar(current_user, hc),
+        p_comentar=P.puede_comentar(current_user),
+        p_admision=P.puede_admision(current_user),
         abrir_firma=request.args.get("firmar") == "1",
         nombre_usuario=_nombre_usuario,
         **_ctx_catalogos(),
@@ -574,28 +660,85 @@ def firmar(hc_id):
     if hc.firmada:
         flash("Esta historia ya fue firmada.", "info")
         return redirect(url_for("hc.ver", hc_id=hc.id))
-    if not _es_medico(current_user):
-        flash(
-            "Sólo un médico con exequátur registrado en su perfil puede firmar.",
-            "danger",
+    if not P.puede_firmar(current_user, hc):
+        return _denegar(
+            "Sólo el médico de turno (o el que la firmó, si fue devuelta) con "
+            "exequátur registrado puede firmar.",
+            url_for("hc.ver", hc_id=hc.id),
         )
-        return redirect(url_for("hc.ver", hc_id=hc.id))
     if not current_user.check_password(request.form.get("password") or ""):
         _audit(hc, "firma_fallida", "Contraseña incorrecta")
         db.session.commit()
         flash("Contraseña incorrecta. La historia no fue firmada.", "danger")
         return redirect(url_for("hc.ver", hc_id=hc.id, firmar=1))
 
+    refirma = hc.estado == "correccion"
+    ahora = now_local_naive().replace(microsecond=0)
     hc.estado = "firmada"
     hc.medico_id = current_user.id
     hc.firmado_por_id = current_user.id
     hc.firma_nombre = _nombre_usuario(current_user)
     hc.firma_exequatur = (current_user.exequatur or "").strip()
-    hc.firmado_at = now_local_naive().replace(microsecond=0)
+    hc.firmado_at = ahora
     hc.firma_hash = _calc_firma_hash(hc)
-    _audit(hc, "firmar", f"Código {codigo_verificacion(hc.firma_hash)}")
+    numero = len(hc.versiones) + 1
+    db.session.add(
+        HistoriaClinicaVersion(
+            historia=hc, numero=numero, expediente=hc.expediente,
+            prioridad=hc.prioridad, paciente_nombre=hc.paciente_nombre,
+            datos=hc.datos, firmado_at=ahora, firmado_por_id=current_user.id,
+            firma_nombre=hc.firma_nombre, firma_exequatur=hc.firma_exequatur,
+            firma_hash=hc.firma_hash,
+        )
+    )
+    resueltos = 0
+    for c in hc.comentarios:
+        if not c.resuelto_at:
+            c.resuelto_at = ahora
+            c.resuelto_por = hc.firma_nombre
+            resueltos += 1
+    detalle = f"Versión {numero} · Código {codigo_verificacion(hc.firma_hash)}"
+    if resueltos:
+        detalle += f" · {resueltos} comentario(s) atendido(s)"
+    _audit(hc, "refirmar" if refirma else "firmar", detalle)
     db.session.commit()
     flash("Historia firmada. Ya puede imprimirla para el expediente.", "success")
+    return redirect(url_for("hc.ver", hc_id=hc.id))
+
+
+@bp.route("/<int:hc_id>/comentar", methods=["POST"])
+@login_required
+def comentar(hc_id):
+    """Director / gerente / auditoría: observación para que el médico corrija."""
+    hc = _get_hc_or_404(hc_id)
+    if not P.puede_comentar(current_user):
+        return _denegar("Su rol no puede comentar historias.", url_for("hc.ver", hc_id=hc.id))
+    texto = (request.form.get("texto") or "").strip()
+    if not texto:
+        return _denegar("Escriba el comentario.", url_for("hc.ver", hc_id=hc.id))
+    devolver = hc.firmada and request.form.get("devolver") == "on"
+    db.session.add(
+        HistoriaClinicaComentario(
+            historia=hc, user_id=current_user.id, usuario=_nombre_usuario(current_user),
+            rol=P.rol_nombre(current_user), texto=texto, devolvio=devolver,
+        )
+    )
+    if devolver:
+        # La versión firmada queda guardada en historias_clinicas_versiones.
+        hc.estado = "correccion"
+        hc.medico_id = hc.firmado_por_id or hc.medico_id
+        hc.firmado_at = None
+        hc.firmado_por_id = None
+        hc.firma_nombre = None
+        hc.firma_exequatur = None
+        hc.firma_hash = None
+        _audit(hc, "devuelta_correccion", texto[:250])
+        flash("Comentario registrado. La historia fue devuelta al médico para corrección.",
+              "success")
+    else:
+        _audit(hc, "comentario", texto[:250])
+        flash("Comentario registrado.", "success")
+    db.session.commit()
     return redirect(url_for("hc.ver", hc_id=hc.id))
 
 
@@ -603,12 +746,45 @@ def firmar(hc_id):
 @login_required
 def pdf(hc_id):
     hc = _get_hc_or_404(hc_id)
+    if not P.puede_ver_clinica(current_user, hc):
+        return _denegar("Su rol sólo puede imprimir historias firmadas.")
     _audit(hc, "imprimir", "" if hc.firmada else "Borrador")
     db.session.commit()
-    data = generar_pdf(hc)
+    return _respuesta_pdf(generar_pdf(hc), f"HC-{hc.expediente or hc.id}.pdf")
+
+
+@bp.route("/<int:hc_id>/version/<int:numero>/pdf")
+@login_required
+def pdf_version(hc_id, numero):
+    hc = _get_hc_or_404(hc_id)
+    # Versiones anteriores: para revisión (médicos, supervisión, administración).
+    # Facturación trabaja sólo con la versión vigente firmada.
+    if not P.puede_ver_clinica(current_user) or P.rol(current_user) in P.FACTURACION:
+        return _denegar("Su rol no puede ver versiones anteriores.")
+    v = next((v for v in hc.versiones if v.numero == numero), None)
+    if not v:
+        abort(404)
+    _audit(hc, "imprimir", f"Versión {numero}")
+    db.session.commit()
+    return _respuesta_pdf(
+        generar_pdf(_hc_desde_version(hc, v)), f"HC-{hc.expediente or hc.id}-v{numero}.pdf"
+    )
+
+
+def _hc_desde_version(hc: HistoriaClinica, v) -> HistoriaClinica:
+    """Historia transitoria (no se guarda) con el contenido de una versión firmada."""
+    return HistoriaClinica(
+        id=hc.id, hospital=hc.hospital, expediente=v.expediente, prioridad=v.prioridad,
+        llegada_at=hc.llegada_at, estado="firmada", paciente_nombre=v.paciente_nombre,
+        datos=v.datos, firmado_at=v.firmado_at, firmado_por_id=v.firmado_por_id,
+        firma_nombre=v.firma_nombre, firma_exequatur=v.firma_exequatur,
+        firma_hash=v.firma_hash,
+    )
+
+
+def _respuesta_pdf(data: bytes, nombre: str):
     resp = make_response(data)
     resp.headers["Content-Type"] = "application/pdf"
-    nombre = f"HC-{hc.expediente or hc.id}.pdf"
     resp.headers["Content-Disposition"] = f'inline; filename="{nombre}"'
     return resp
 
@@ -629,17 +805,15 @@ def formato_vacio(hospital_id=None):
         if scope and h.nombre != scope:
             abort(403)
         nombre = h.nombre
-    data = generar_pdf_vacio(nombre)
-    resp = make_response(data)
-    resp.headers["Content-Type"] = "application/pdf"
-    resp.headers["Content-Disposition"] = f'inline; filename="{FORM_CODE}.pdf"'
-    return resp
+    return _respuesta_pdf(generar_pdf_vacio(nombre), f"{FORM_CODE}.pdf")
 
 
 @bp.route("/api/paciente")
 @login_required
 def api_paciente():
     """Datos personales de la última visita del mismo documento."""
+    if not P.puede_admision(current_user):
+        return jsonify({})
     documento = (request.args.get("documento") or "").strip()
     if len(documento) < 5:
         return jsonify({})
@@ -661,7 +835,9 @@ def api_paciente():
 @login_required
 def api_cola():
     """Conteo para refrescar el tablero sin recargar a ciegas."""
-    q = HistoriaClinica.query.filter(HistoriaClinica.estado.in_(["espera", "atencion"]))
+    q = HistoriaClinica.query.filter(
+        HistoriaClinica.estado.in_(["espera", "atencion", "correccion"])
+    )
     scope = _scope_hospital()
     if scope:
         q = q.filter(HistoriaClinica.hospital == scope)

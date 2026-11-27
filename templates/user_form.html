@@ -157,6 +157,21 @@
     <input type="email" name="email" class="form-control" value="{{ u.email if u else '' }}">
   </div>
 
+  <div class="col-12">
+    <label class="form-label fw-semibold">Rol en la sala de emergencia</label>
+    <select name="rol" class="form-select">
+      <option value="">— Sin rol (sólo administración) —</option>
+      {% for k, nombre in ROLES.items() %}
+        <option value="{{ k }}" {% if u and u.rol == k %}selected{% endif %}>{{ nombre }}</option>
+      {% endfor %}
+    </select>
+    <div class="form-text">
+      Enfermera y facturación: sólo datos generales y personales (facturación además ve e imprime historias firmadas).
+      Médico: llena y firma cuando está de turno (requiere exequátur).
+      Director, gerente de emergencias y auditoría: ven historias completas y comentan para corrección.
+    </div>
+  </div>
+
   <div class="col-6">
     <label class="form-label">Especialidad</label>
     <input type="text" name="especialidad" class="form-control" value="{{ u.especialidad if u else '' }}">

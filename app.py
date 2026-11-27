@@ -1635,6 +1635,14 @@ def usuarios_list():
     return render_template("users_list.html", usuarios=usuarios)
 
 
+def _rol_valido(valor):
+    """Rol funcional de la sala de emergencia (ver permisos.py) o None."""
+    from permisos import ROLES
+
+    valor = (valor or "").strip()
+    return valor if valor in ROLES else None
+
+
 @app.route("/usuarios/nuevo", methods=["GET", "POST"])
 @login_required
 @hospital_admin_required
@@ -1698,6 +1706,7 @@ def usuarios_nuevo():
             exequatur=request.form.get("exequatur") or "",
             telefono=request.form.get("telefono") or "",
             email=request.form.get("email") or "",
+            rol=_rol_valido(request.form.get("rol")),
         )
         u.set_password(password1)
         db.session.add(u)
@@ -1769,6 +1778,7 @@ def usuarios_editar(u_id):
         u.exequatur = request.form.get("exequatur") or u.exequatur
         u.telefono = request.form.get("telefono") or u.telefono
         u.email = request.form.get("email") or u.email
+        u.rol = _rol_valido(request.form.get("rol"))
 
         if password1 or password2:
             if password1 != password2:

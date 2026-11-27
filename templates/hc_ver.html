@@ -11,11 +11,16 @@
   <span class="badge fs-6" style="background: {{ p.color if p else '#adb5bd' }}; color: {{ p.texto if p else '#000' }}">Triaje {{ p.label if p else '—' }}</span>
   <h4 class="mb-0 flex-grow-1">{{ hc.paciente_nombre }}</h4>
   {% if hc.firmada %}
-    <span class="badge bg-success fs-6"><i class="bi bi-patch-check"></i> Firmada</span>
+    <span class="badge bg-success fs-6"><i class="bi bi-patch-check"></i> Firmada{% if versiones|length > 1 %} · v{{ versiones|length }}{% endif %}</span>
+  {% elif hc.estado == 'correccion' %}
+    <span class="badge bg-danger fs-6"><i class="bi bi-arrow-return-left"></i> Devuelta para corrección</span>
   {% else %}
     <span class="badge bg-warning text-dark fs-6">Sin firmar</span>
   {% endif %}
 </div>
+{% if not p_llenar and not hc.firmada %}
+<div class="alert alert-light border small py-2"><i class="bi bi-eye me-1"></i>Vista de sólo lectura.</div>
+{% endif %}
 
 {% if hc.firmada %}
 <div class="alert {{ 'alert-success' if integridad else 'alert-danger' }} d-flex gap-2 align-items-start">
@@ -33,12 +38,12 @@
   <a class="btn btn-primary" href="{{ url_for('hc.pdf', hc_id=hc.id) }}" target="_blank">
     <i class="bi bi-printer me-1"></i>{{ 'Imprimir formulario' if hc.firmada else 'Vista previa (borrador)' }}
   </a>
-  {% if not hc.firmada %}
-    <a class="btn btn-outline-primary" href="{{ url_for('hc.atender', hc_id=hc.id) }}"><i class="bi bi-pencil me-1"></i>Seguir editando</a>
-    <button class="btn btn-success" data-bs-toggle="modal" data-bs-target="#firmaModal" {% if not es_medico %}disabled{% endif %}>
-      <i class="bi bi-pen me-1"></i>Firmar
+  {% if p_llenar %}
+    <a class="btn btn-outline-primary" href="{{ url_for('hc.atender', hc_id=hc.id) }}"><i class="bi bi-pencil me-1"></i>{{ 'Corregir' if hc.estado == 'correccion' else 'Seguir editando' }}</a>
+    <button class="btn btn-success" data-bs-toggle="modal" data-bs-target="#firmaModal" {% if not p_firmar %}disabled{% endif %}>
+      <i class="bi bi-pen me-1"></i>{{ 'Volver a firmar' if hc.estado == 'correccion' else 'Firmar' }}
     </button>
-    {% if not es_medico %}<span class="small text-muted align-self-center">Para firmar registre su exequátur en <a href="{{ url_for('perfil') }}">Mi perfil</a>.</span>{% endif %}
+    {% if not p_firmar %}<span class="small text-muted align-self-center">Para firmar registre su exequátur en <a href="{{ url_for('perfil') }}">Mi perfil</a>.</span>{% endif %}
   {% endif %}
   <a class="btn btn-outline-secondary ms-auto" href="{{ url_for('hc.tablero') }}">Volver a la cola</a>
 </div>
@@ -104,6 +109,66 @@
   </div>
 </div>
 
+{# ───── Comentarios de revisión ───── #}
+{% if hc.comentarios or p_comentar %}
+<div class="card border-0 shadow-sm rounded-4 mb-3"><div class="card-body">
+  <h6 class="text-uppercase small text-muted">Comentarios de revisión</h6>
+  {% for c in hc.comentarios %}
+    <div class="border rounded-3 p-2 mb-2 {{ 'border-success-subtle' if c.resuelto_at else 'border-warning' }}">
+      <div class="small text-muted">
+        <strong class="text-body">{{ c.usuario }}</strong> · {{ c.rol }} · {{ c.created_at.strftime('%d/%m/%Y %I:%M %p').lower() }}
+        {% if c.devolvio %}<span class="badge bg-danger-subtle text-danger border ms-1">Devuelta al médico</span>{% endif %}
+        {% if c.resuelto_at %}
+          <span class="badge bg-success-subtle text-success border ms-1">Atendido por {{ c.resuelto_por }} el {{ c.resuelto_at.strftime('%d/%m/%Y') }}</span>
+        {% else %}
+          <span class="badge bg-warning-subtle text-dark border ms-1">Pendiente</span>
+        {% endif %}
+      </div>
+      <div>{{ c.texto }}</div>
+    </div>
+  {% else %}
+    <div class="small text-muted mb-2">Sin comentarios.</div>
+  {% endfor %}
+
+  {% if p_comentar %}
+  <form method="post" action="{{ url_for('hc.comentar', hc_id=hc.id) }}" class="mt-2">
+    <textarea name="texto" class="form-control mb-2" rows="2" required
+              placeholder="Observación para el médico (qué debe corregir o completar)"></textarea>
+    <div class="d-flex flex-wrap align-items-center gap-3">
+      {% if hc.firmada %}
+      <div class="form-check">
+        <input class="form-check-input" type="checkbox" name="devolver" id="devolver" checked>
+        <label class="form-check-label small" for="devolver">
+          Devolver al médico para que corrija y vuelva a firmar (la versión actual se conserva)
+        </label>
+      </div>
+      {% endif %}
+      <button class="btn btn-sm btn-warning ms-auto"><i class="bi bi-chat-left-text me-1"></i>Enviar comentario</button>
+    </div>
+  </form>
+  {% endif %}
+</div></div>
+{% endif %}
+
+{# ───── Versiones firmadas ───── #}
+{% if versiones %}
+<div class="card border-0 shadow-sm rounded-4 mb-3"><div class="card-body">
+  <h6 class="text-uppercase small text-muted">Versiones firmadas</h6>
+  <ul class="list-group list-group-flush small">
+    {% for v, ok in versiones|reverse %}
+      <li class="list-group-item px-0 d-flex flex-wrap align-items-center gap-2">
+        <span class="fw-semibold">Versión {{ v.numero }}</span>
+        <span>{{ v.firma_nombre }} · {{ v.firmado_at.strftime('%d/%m/%Y %I:%M %p').lower() }}</span>
+        <code>{{ codigo_verificacion(v.firma_hash) }}</code>
+        {% if ok %}<i class="bi bi-shield-check text-success" title="Íntegra"></i>{% else %}<span class="badge bg-danger">Alterada</span>{% endif %}
+        <a class="btn btn-sm btn-outline-secondary ms-auto py-0" target="_blank"
+           href="{{ url_for('hc.pdf_version', hc_id=hc.id, numero=v.numero) }}"><i class="bi bi-file-earmark-pdf"></i> PDF</a>
+      </li>
+    {% endfor %}
+  </ul>
+</div></div>
+{% endif %}
+
 <div class="card border-0 shadow-sm rounded-4 mb-3"><div class="card-body">
   <h6 class="text-uppercase small text-muted">Bitácora de auditoría</h6>
   <ul class="list-group list-group-flush small">
@@ -118,7 +183,7 @@
   </ul>
 </div></div>
 
-{% if not hc.firmada and es_medico %}
+{% if p_firmar %}
 <div class="modal fade" id="firmaModal" tabindex="-1" aria-hidden="true">
   <div class="modal-dialog modal-dialog-centered">
     <form class="modal-content" method="POST" action="{{ url_for('hc.firmar', hc_id=hc.id) }}">
@@ -139,7 +204,7 @@
         {% endif %}
         <p class="small mb-2">
           Firmará como <strong>{{ current_user.nombre }} {{ current_user.apellido }}</strong>,
-          exequátur <strong>{{ current_user.exequatur }}</strong>. Después de firmar la historia no podrá modificarse.
+          exequátur <strong>{{ current_user.exequatur }}</strong>. Después de firmar sólo podrá modificarse si la dirección, la gerencia o auditoría la devuelven para corrección.
         </p>
         <label class="form-label fw-semibold">Confirme con su contraseña</label>
         <input type="password" name="password" class="form-control" required autocomplete="current-password" autofocus>

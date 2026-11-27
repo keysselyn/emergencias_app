@@ -15,7 +15,7 @@ from datetime import datetime
 from sqlalchemy import inspect, text
 
 # OJO: NO importes Flask current_app aquí para evitar errores en import.
-from models import db, User, Hospital, EmergencyRecord, GuardiaEmergencia, Internamiento,  GuardiaCalendarioMensual, HistoriaClinica, HistoriaClinicaAudit
+from models import db, User, Hospital, EmergencyRecord, GuardiaEmergencia, Internamiento,  GuardiaCalendarioMensual, HistoriaClinica, HistoriaClinicaAudit, HistoriaClinicaVersion, HistoriaClinicaComentario, GuardiaSustitucion
 
 # ----------------------------
 # Seed de hospitales base
@@ -119,6 +119,7 @@ def ensure_schema():
     Agrega columnas faltantes a tablas existentes según metadata de modelos.
     """
     insp = inspect(db.engine)
+    agregadas = []
 
     # Recorrer todas las tablas definidas en metadata
     for table_name, table in db.metadata.tables.items():
@@ -137,9 +138,25 @@ def ensure_schema():
             try:
                 db.session.execute(text(ddl))
                 db.session.commit()
+                agregadas.append((table_name, col.name))
             except Exception as e:
                 db.session.rollback()
                 print(f"[BOOTSTRAP] Error añadiendo columna {col.name} en {table_name}: {e}")
+
+    return agregadas
+
+
+def migrar_roles(agregadas):
+    """Al crear la columna users.rol (una sola vez), los usuarios que ya tenían
+    exequátur quedan como médicos. Después, el rol sólo lo asigna un administrador."""
+    if ("users", "rol") not in agregadas:
+        return
+    n = (
+        User.query.filter(User.rol.is_(None), User.exequatur.isnot(None), User.exequatur != "")
+        .update({User.rol: "medico"}, synchronize_session=False)
+    )
+    db.session.commit()
+    print(f"[BOOTSTRAP] Rol 'medico' asignado a {n} usuarios con exequátur")
 
 
 def bootstrap_if_empty():
@@ -149,7 +166,7 @@ def bootstrap_if_empty():
     3) Seed de hospitales + admin si DB vacía
     """
     db.create_all()
-    ensure_schema()
+    migrar_roles(ensure_schema())
 
     total_users = User.query.count()
     print(f"[BOOTSTRAP] Usuarios existentes: {total_users}")
