@@ -13,6 +13,9 @@
   .chip-group .btn { border-radius: 999px; padding: .3rem .8rem; font-size: .9rem; }
   textarea.is-auto, input.is-auto { background: #fff8db; }
   textarea.is-ia { background: #f3efff; }
+  textarea.needs-exam { border: 2px solid #fd7e14; background: #fff7ef; }
+  .needs-note { color: #b35900; font-size: .78rem; margin-top: .15rem; }
+  .ia-hint { color: #5b3fb5; font-size: .78rem; margin-top: .15rem; }
   .ia-box { border: 1px solid #d9ccff; background: #faf8ff; border-radius: 12px; }
   .ia-box .list-group-item { background: transparent; }
   .sec { scroll-margin-top: 70px; }
@@ -90,8 +93,10 @@
       <i class="bi bi-magic me-1"></i> Autocompletar normales (sólo campos vacíos)
     </button>
     <span class="small text-muted align-self-center">
-      Llene lo patológico; lo que quede vacío se completa con hallazgos normales. Los campos autocompletados se
-      marcan en <span style="background:#fff8db" class="px-1">amarillo</span> y puede editarlos antes de firmar.
+      Llene lo patológico; lo vacío se completa con hallazgos normales acordes a la edad y el sexo. Los sistemas
+      relacionados con el motivo, el origen o signos vitales alterados <strong>no</strong> se completan: quedan
+      <span style="border:2px solid #fd7e14" class="px-1 rounded">marcados</span> para describirlos.
+      Lo autocompletado queda en <span style="background:#fff8db" class="px-1">amarillo</span>.
     </span>
   </div>
 
@@ -187,7 +192,15 @@
     <div class="col-lg-6">
       <div class="card shadow-sm border-0 rounded-4 mb-3 sec">
         <div class="card-body">
-          <h6 class="text-uppercase text-muted small">Examen físico relevante</h6>
+          <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+            <h6 class="text-uppercase text-muted small mb-0">Examen físico relevante</h6>
+            {% if ia_activa %}
+            <button type="button" class="btn btn-sm btn-outline-primary py-0" id="btnIaExamen"
+                    title="La IA indica qué buscar y describir en cada sistema según este caso">
+              <i class="bi bi-stars me-1"></i>Guía de examen (IA)
+            </button>
+            {% endif %}
+          </div>
           {% for k, label, normal in EXAMEN_FISICO %}
             {% if k == 'ex_tacto_vaginal' and d.get('sexo') == 'M' %}
               {{ area(k, label, 1, 'No aplica.') }}
@@ -278,27 +291,78 @@
     const auto = new Set(hidden.value ? hidden.value.split(",") : []);
     const sync = () => { hidden.value = [...auto].join(","); };
 
+    // ───── Normales acordes al paciente ─────
+    const R = {{ REGLAS_AUTO|tojson }};
+    const EDAD = parseInt({{ (d.get('edad') or '')|tojson }}, 10);
+    const SEXO = {{ (d.get('sexo') or '')|tojson }};
+    const esPed = !isNaN(EDAD) && EDAD < 12;
+
+    function textoNormal(el) {
+      const k = el.name;
+      if (k === "ex_tacto_vaginal" && (SEXO === "M" || esPed)) return R.no_aplica;
+      if (k === "ex_cabeza" && !isNaN(EDAD) && EDAD < 2) return R.cabeza_lactante;
+      if (esPed && R.pediatricos[k]) return R.pediatricos[k];
+      return el.dataset.normalText;
+    }
     function setNormal(el) {
-      el.value = el.dataset.normalText;
+      el.value = textoNormal(el);
       el.classList.add("is-auto");
+      quitarMarca(el);
       auto.add(el.name); sync();
+    }
+
+    const num = (n) => { const v = parseFloat((document.querySelector(`[name="${n}"]`) || {}).value); return isNaN(v) ? null : v; };
+    // Sistemas que el médico debe describir: {campo: [razones]}
+    function sistemasARevisar() {
+      const r = {};
+      const add = (campos, razon) => (campos || []).forEach(c => (r[c] = r[c] || []).includes(razon) || r[c].push(razon));
+      document.querySelectorAll('[name="motivos"]:checked').forEach(c => add(R.por_motivo[c.value], R.motivos[c.value]));
+      document.querySelectorAll('[name="origen"]:checked').forEach(c => add(R.por_origen[c.value], R.origenes[c.value]));
+      const g = ["gcs_o", "gcs_v", "gcs_m"].map(num);
+      if (g.every(x => x !== null) && g[0] + g[1] + g[2] < 15) add(["ex_neuro", "ex_aspecto"], `Glasgow ${g[0] + g[1] + g[2]}/15`);
+      const sao2 = num("sao2"), fr = num("fr"), fc = num("fc"), tas = num("ta_sis"), tad = num("ta_dia"), t = num("temp");
+      if (sao2 !== null && sao2 < 94) add(["ex_pulmones", "ex_torax"], `SaO2 ${sao2}%`);
+      if (!esPed && fr !== null && fr > 24) add(["ex_pulmones", "ex_torax"], `FR ${fr}`);
+      if (!esPed && fc !== null && (fc > 100 || fc < 60)) add(["ex_corazon"], `FC ${fc}`);
+      if (tas !== null && tas < 90) add(["ex_corazon", "ex_aspecto"], `TA ${tas}/${tad ?? "?"}`);
+      if ((tas !== null && tas >= 180) || (tad !== null && tad >= 110)) add(["ex_corazon", "ex_neuro"], `TA ${tas ?? "?"}/${tad ?? "?"}`);
+      if (t !== null && t >= 38) add(["ex_aspecto"], `Temp. ${t} °C`);
+      return r;
+    }
+    function quitarMarca(el) {
+      el.classList.remove("needs-exam");
+      const n = document.getElementById("nota_" + el.name); if (n) n.remove();
+    }
+    function marcarRevisar(el, razones) {
+      el.classList.add("needs-exam");
+      let n = document.getElementById("nota_" + el.name);
+      if (!n) { n = document.createElement("div"); n.id = "nota_" + el.name; n.className = "needs-note"; el.after(n); }
+      n.innerHTML = '<i class="bi bi-exclamation-circle"></i> Describa este sistema — relacionado con: ' + razones.join(", ");
     }
     document.querySelectorAll("[data-normal]").forEach(b =>
       b.addEventListener("click", () => setNormal(document.getElementById(b.dataset.normal))));
 
     // Si el médico edita un campo autocompletado, deja de contar como "autocompletado"
     document.querySelectorAll("[data-normal-text]").forEach(el =>
-      el.addEventListener("input", () => { el.classList.remove("is-auto"); auto.delete(el.name); sync(); }));
+      el.addEventListener("input", () => {
+        el.classList.remove("is-auto"); auto.delete(el.name); sync();
+        if (el.value.trim()) quitarMarca(el);
+      }));
 
     document.getElementById("btnAutoNormal").addEventListener("click", () => {
-      let n = 0;
+      const revisar = sistemasARevisar();
+      let n = 0, m = 0;
       document.querySelectorAll("[data-normal-text]").forEach(el => {
-        if (!el.value.trim()) { setNormal(el); n++; }
+        if (el.value.trim()) { quitarMarca(el); return; }
+        if (revisar[el.name]) { marcarRevisar(el, revisar[el.name]); m++; }
+        else { setNormal(el); n++; }
       });
       const ic = document.querySelectorAll('[name="interconsulta"]');
       if (![...ic].some(r => r.checked)) { document.getElementById("interconsulta_no").checked = true; }
       const btn = document.getElementById("btnAutoNormal");
-      btn.innerHTML = `<i class="bi bi-check2-all me-1"></i> ${n} campos completados como normales`;
+      btn.innerHTML = `<i class="bi bi-check2-all me-1"></i> ${n} completados como normales` + (m ? ` · ${m} para describir` : "");
+      const primero = document.querySelector("textarea.needs-exam");
+      if (primero) primero.scrollIntoView({behavior: "smooth", block: "center"});
     });
 
     // Glasgow
@@ -409,6 +473,27 @@
           }
           b.disabled = true; b.textContent = "✓";
         }));
+      });
+    }
+
+    const btnEx = document.getElementById("btnIaExamen");
+    if (btnEx) {
+      btnEx.addEventListener("click", async () => {
+        const j = await pedirIA("examen", btnEx);
+        if (!j) return;
+        document.querySelectorAll(".ia-hint").forEach(x => x.remove());
+        let n = 0;
+        Object.entries(j.guia || {}).forEach(([campo, texto]) => {
+          const el = document.getElementById(campo);
+          if (!el) return;
+          const h = document.createElement("div");
+          h.className = "ia-hint"; h.id = "hint_" + campo;
+          h.innerHTML = '<i class="bi bi-stars"></i> Buscar/describir: ' + esc(texto);
+          (document.getElementById("nota_" + campo) || el).after(h);
+          if (!el.value.trim()) el.placeholder = texto;
+          n++;
+        });
+        btnEx.innerHTML = `<i class="bi bi-stars me-1"></i>Guía: ${n} sistemas`;
       });
     }
 

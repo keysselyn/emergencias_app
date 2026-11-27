@@ -248,3 +248,39 @@ def sugerir(d: dict, catalogos: dict) -> dict:
         "manejo": lista("manejo", 6),
         "alertas": lista("alertas", 5),
     }
+
+
+def guia_examen(d: dict, catalogos: dict) -> dict:
+    """Qué buscar y describir en cada sistema relevante para ESTE paciente.
+    Es una guía para el médico; no son hallazgos y no se insertan en la historia."""
+    if not (d.get("motivos") or d.get("motivo_otro") or d.get("hea")):
+        raise IAError("Marque el motivo de consulta o escriba la historia primero.")
+    sistemas = {k: et for k, et, _ in catalogos["EXAMEN_FISICO"]}
+    lista_sist = "\n".join(f"- {k}: {et}" for k, et in sistemas.items())
+    texto = _chat([
+        {"role": "system", "content": SISTEMA},
+        {"role": "user", "content": (
+            "Para este paciente de emergencia, indica qué debe buscar y describir el médico en el "
+            "examen físico, SÓLO en los sistemas relevantes para el caso (entre 3 y 7). Para cada "
+            "sistema escribe una frase corta con los signos específicos a explorar (no hallazgos "
+            "inventados, no diagnósticos). Responde SÓLO un objeto JSON cuyas claves sean las del "
+            "listado y cuyo valor sea esa frase.\nSistemas disponibles:\n" + lista_sist +
+            "\n\nDATOS:\n" + _contexto_clinico(d, catalogos)
+        )},
+    ], max_tokens=700, json_mode=True)
+    m = re.search(r"\{.*\}", texto, re.S)
+    try:
+        res = json.loads(m.group(0) if m else texto)
+    except (ValueError, AttributeError):
+        raise IAError("La IA no devolvió una guía legible. Intente de nuevo.")
+    if isinstance(res.get("guia"), dict):
+        res = res["guia"]
+    guia = {}
+    for k, v in res.items():
+        if k in sistemas and isinstance(v, str) and v.strip():
+            guia[k] = v.strip()[:240]
+        if len(guia) >= 7:
+            break
+    if not guia:
+        raise IAError("La IA no devolvió una guía utilizable. Intente de nuevo.")
+    return guia

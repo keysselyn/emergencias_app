@@ -154,6 +154,51 @@ OTROS_NORMALES = {
     "interconsulta": "no",
 }
 
+# ----------------------------------------------------------------------
+#   Autocompletado acorde al paciente
+#   - Textos pediátricos (< 12 años) y de lactante (< 2 años).
+#   - Los sistemas relacionados con el motivo de consulta, el origen o con
+#     signos vitales alterados NO se autocompletan como normales: quedan
+#     vacíos y marcados para que el médico los describa.
+# ----------------------------------------------------------------------
+NORMALES_PEDIATRICOS = {
+    "ex_aspecto": "Activo, reactivo, hidratado, sin dificultad respiratoria, en buen "
+                  "estado general.",
+    "ex_neuro": "Activo, reactivo al medio, sin déficit motor aparente. Sin signos "
+                "meníngeos.",
+}
+NORMAL_CABEZA_LACTANTE = (
+    "Normocéfalo, fontanela anterior normotensa. Pupilas isocóricas normorreactivas "
+    "a la luz. Mucosas húmedas y normocoloreadas."
+)
+NO_APLICA = "No aplica."
+
+EXAMEN_POR_MOTIVO = {
+    "cefalea": ["ex_neuro", "ex_cabeza"],
+    "tos": ["ex_pulmones", "ex_torax"],
+    "palpitaciones": ["ex_corazon"],
+    "hematemesis": ["ex_abdomen"],
+    "disuria": ["ex_abdomen", "ex_genitales"],
+    "melena": ["ex_abdomen", "ex_tacto_rectal"],
+    "mareos": ["ex_neuro", "ex_corazon"],
+    "epistaxis": ["ex_cabeza"],
+    "nauseas": ["ex_abdomen"],
+    "dolor_toracico": ["ex_corazon", "ex_torax", "ex_pulmones"],
+    "hematuria": ["ex_abdomen", "ex_genitales"],
+    "herida": ["ex_aspecto"],
+    "fiebre": ["ex_aspecto"],
+    "disnea": ["ex_pulmones", "ex_torax", "ex_corazon"],
+    "vomitos": ["ex_abdomen"],
+    "dolor_abdominal": ["ex_abdomen"],
+    "diarrea": ["ex_abdomen"],
+}
+EXAMEN_POR_ORIGEN = {
+    "embarazo": ["ex_abdomen", "ex_tacto_vaginal"],
+    "violencia": ["ex_aspecto", "ex_extremidades"],
+    "accidente_transito": ["ex_aspecto", "ex_extremidades", "ex_neuro"],
+    "accidente_laboral": ["ex_aspecto", "ex_extremidades"],
+}
+
 CAMPOS_ADMISION = [
     "fecha", "hora_llegada", "hora_clasificacion", "hora_fin_clasificacion",
     "nombre", "apodo", "sexo", "edad", "fecha_nacimiento", "documento",
@@ -615,7 +660,7 @@ def asistente_ia(hc_id):
         return jsonify({"error": "Sólo el médico que atiende puede usar el asistente."}), 403
     body = request.get_json(silent=True) or {}
     accion = body.get("accion")
-    if accion not in ("hea", "sugerencias"):
+    if accion not in ("hea", "sugerencias", "examen"):
         return jsonify({"error": "Acción inválida."}), 400
 
     # Datos de admisión guardados + lo que el médico tiene en pantalla (aún sin guardar)
@@ -634,6 +679,8 @@ def asistente_ia(hc_id):
     try:
         if accion == "hea":
             resultado = {"texto": IA.redactar_hea(d, catalogos)}
+        elif accion == "examen":
+            resultado = {"guia": IA.guia_examen(d, catalogos)}
         else:
             resultado = IA.sugerir(d, catalogos)
     except IA.IAError as e:
@@ -900,6 +947,15 @@ def _ctx_catalogos() -> dict:
         DESTINOS=DESTINOS,
         EXAMEN_FISICO=EXAMEN_FISICO,
         OTROS_NORMALES=OTROS_NORMALES,
+        REGLAS_AUTO={
+            "pediatricos": NORMALES_PEDIATRICOS,
+            "cabeza_lactante": NORMAL_CABEZA_LACTANTE,
+            "no_aplica": NO_APLICA,
+            "por_motivo": EXAMEN_POR_MOTIVO,
+            "por_origen": EXAMEN_POR_ORIGEN,
+            "motivos": dict(MOTIVOS),
+            "origenes": dict(ORIGENES),
+        },
         fmt_fecha=_fmt_fecha,
         etiquetas=lambda sel, opciones: ", ".join(
             dict(opciones).get(k, k) for k in (sel or [])
