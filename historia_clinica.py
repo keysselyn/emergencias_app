@@ -38,6 +38,7 @@ from flask import (
 )
 from flask_login import current_user, login_required
 
+import ia_asistente as IA
 import permisos as P
 from models import (
     db,
@@ -338,6 +339,8 @@ def _aplicar_medico(hc: HistoriaClinica, form) -> None:
     auto = [x for x in (form.get("autocompletados") or "").split(",") if x]
     # Sólo se conservan como "autocompletados" los que no se modificaron después
     d["autocompletados"] = sorted(set(auto))
+    ia = [x for x in (form.get("asistidos_ia") or "").split(",") if x in CAMPOS_MEDICO_TEXTO]
+    d["asistidos_ia"] = sorted(set(ia))
     _set_datos(hc, d)
 
 
@@ -574,6 +577,7 @@ def atender(hc_id):
         return render_template(
             "hc_medico.html", hc=hc, d=d, gcs_total=_gcs_total(d),
             puede_firmar=P.puede_firmar(current_user, hc),
+            ia_activa=IA.configurada(),
             comentarios_abiertos=[c for c in hc.comentarios if not c.resuelto_at],
             **_ctx_catalogos()
         )
@@ -599,6 +603,45 @@ def atender(hc_id):
         return redirect(url_for("hc.ver", hc_id=hc.id, firmar=1))
     flash("Historia guardada.", "success")
     return redirect(url_for("hc.atender", hc_id=hc.id))
+
+
+@bp.route("/<int:hc_id>/ia", methods=["POST"])
+@login_required
+def asistente_ia(hc_id):
+    """Asistente de IA: redactar la HEA o sugerir abordaje. Sólo devuelve sugerencias;
+    no guarda nada en la historia (el médico decide qué insertar)."""
+    hc = _get_hc_or_404(hc_id)
+    if not P.puede_llenar(current_user, hc):
+        return jsonify({"error": "Sólo el médico que atiende puede usar el asistente."}), 403
+    body = request.get_json(silent=True) or {}
+    accion = body.get("accion")
+    if accion not in ("hea", "sugerencias"):
+        return jsonify({"error": "Acción inválida."}), 400
+
+    # Datos de admisión guardados + lo que el médico tiene en pantalla (aún sin guardar)
+    d = _datos(hc)
+    en_pantalla = body.get("datos") or {}
+    for k in CAMPOS_MEDICO_TEXTO:
+        if isinstance(en_pantalla.get(k), str):
+            d[k] = en_pantalla[k].strip()[:4000]
+    for k in CAMPOS_MEDICO_LISTA:
+        if isinstance(en_pantalla.get(k), list):
+            d[k] = [str(x) for x in en_pantalla[k]][:40]
+    p = PRIORIDADES.get(hc.prioridad)
+    d["prioridad_label"] = f"{p['label']} ({p['nombre']})" if p else ""
+
+    catalogos = _ctx_catalogos()
+    try:
+        if accion == "hea":
+            resultado = {"texto": IA.redactar_hea(d, catalogos)}
+        else:
+            resultado = IA.sugerir(d, catalogos)
+    except IA.IAError as e:
+        return jsonify({"error": str(e)}), 502
+    _audit(hc, "ia_" + accion, IA.proveedor())
+    db.session.commit()
+    resultado["proveedor"] = IA.proveedor()
+    return jsonify(resultado)
 
 
 @bp.route("/<int:hc_id>")

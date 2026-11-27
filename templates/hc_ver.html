@@ -109,6 +109,13 @@
   </div>
 </div>
 
+{% if d.get('asistidos_ia') %}
+<div class="alert alert-light border small py-2">
+  <i class="bi bi-stars me-1"></i>Redactado con asistencia de IA y revisado por el médico:
+  {{ d.get('asistidos_ia')|map('replace', 'hea', 'Historia de la enfermedad actual')|map('replace', 'diagnosticos', 'Diagnósticos')|map('replace', 'manejo', 'Manejo')|join(', ') }}.
+</div>
+{% endif %}
+
 {# ───── Comentarios de revisión ───── #}
 {% if hc.comentarios or p_comentar %}
 <div class="card border-0 shadow-sm rounded-4 mb-3"><div class="card-body">
