@@ -1,0 +1,274 @@
+{% extends "base.html" %}
+{% block title %}Atención — {{ hc.paciente_nombre }}{% endblock %}
+
+{% block content %}
+{% set p = PRIORIDADES.get(hc.prioridad) %}
+{% set auto = d.get('autocompletados', []) %}
+<style>
+  .pac-head { border-left: 10px solid {{ p.color if p else '#adb5bd' }}; border-radius: 14px; }
+  .prio-badge { display:inline-flex; align-items:center; justify-content:center; width:3rem; height:3rem;
+    border-radius:12px; font-weight:800; font-size:1.25rem; }
+  .chip-group { display:flex; flex-wrap:wrap; gap:.4rem; }
+  .chip-group .btn { border-radius: 999px; padding: .3rem .8rem; font-size: .9rem; }
+  textarea.is-auto, input.is-auto { background: #fff8db; }
+  .sec { scroll-margin-top: 70px; }
+  .vital input { text-align:center; font-weight:600; }
+</style>
+
+{% macro chips(name, opciones, sel, tipo='checkbox') %}
+  <div class="chip-group">
+  {% for k, label in opciones %}
+    <input type="{{ tipo }}" class="btn-check" name="{{ name }}" id="{{ name }}_{{ k }}" value="{{ k }}"
+           {% if (tipo == 'checkbox' and k in sel) or (tipo == 'radio' and k == sel) %}checked{% endif %}>
+    <label class="btn btn-outline-primary" for="{{ name }}_{{ k }}">{{ label }}</label>
+  {% endfor %}
+  </div>
+{% endmacro %}
+
+{% macro area(k, label, rows=2, normal=None) %}
+  <div class="mb-2">
+    <div class="d-flex justify-content-between align-items-end mb-1">
+      <label class="form-label fw-semibold mb-0" for="{{ k }}">{{ label }}</label>
+      {% if normal %}
+        <button type="button" class="btn btn-sm btn-outline-success py-0" data-normal="{{ k }}">Normal</button>
+      {% endif %}
+    </div>
+    <textarea class="form-control {% if k in auto %}is-auto{% endif %}" id="{{ k }}" name="{{ k }}" rows="{{ rows }}"
+              {% if normal %}data-normal-text="{{ normal }}"{% endif %}>{{ d.get(k, '') }}</textarea>
+  </div>
+{% endmacro %}
+
+<!-- Cabecera del paciente -->
+<div class="card shadow-sm pac-head mb-3">
+  <div class="card-body d-flex flex-wrap align-items-center gap-3">
+    <span class="prio-badge" style="background: {{ p.color if p else '#dee2e6' }}; color: {{ p.texto if p else '#000' }}">{{ p.label if p else '—' }}</span>
+    <div class="flex-grow-1">
+      <div class="fs-5 fw-semibold">{{ hc.paciente_nombre }}</div>
+      <div class="small text-muted">
+        {{ {'M':'Masculino','F':'Femenino'}.get(d.get('sexo'), '') }}{% if d.get('edad') %} · {{ d.get('edad') }} años{% endif %}
+        · Exp. {{ hc.expediente }} · {{ d.get('aseguradora') or 'Sin aseguradora' }}{% if d.get('nss') %} (NSS {{ d.get('nss') }}){% endif %}
+        · Llegó {{ hc.llegada_at.strftime('%I:%M %p').lower() }}
+      </div>
+      {% set alergia = (d.get('alergico') or '').strip() %}
+      {% if alergia and alergia|lower not in ['niega', 'no', 'ninguna', 'ninguno', 'n/a'] %}
+        <div class="small fw-semibold text-danger"><i class="bi bi-exclamation-triangle"></i> Alérgico(a): {{ alergia }}</div>
+      {% elif alergia %}
+        <div class="small text-muted">Alérgico(a): {{ alergia }}</div>
+      {% endif %}
+    </div>
+    <a href="{{ url_for('hc.editar_admision', hc_id=hc.id, next='medico') }}" class="btn btn-sm btn-outline-secondary">
+      <i class="bi bi-pencil"></i> Datos personales
+    </a>
+  </div>
+</div>
+
+<form method="POST" id="hcForm" autocomplete="off">
+  <input type="hidden" name="autocompletados" id="autocompletados" value="{{ auto|join(',') }}">
+
+  <div class="d-flex flex-wrap gap-2 mb-3">
+    <button type="button" class="btn btn-success" id="btnAutoNormal">
+      <i class="bi bi-magic me-1"></i> Autocompletar normales (sólo campos vacíos)
+    </button>
+    <span class="small text-muted align-self-center">
+      Llene lo patológico; lo que quede vacío se completa con hallazgos normales. Los campos autocompletados se
+      marcan en <span style="background:#fff8db" class="px-1">amarillo</span> y puede editarlos antes de firmar.
+    </span>
+  </div>
+
+  <div class="row g-3">
+    <div class="col-lg-6">
+      <div class="card shadow-sm border-0 rounded-4 mb-3 sec">
+        <div class="card-body">
+          <h6 class="text-uppercase text-muted small">Motivos de la consulta</h6>
+          {{ chips('motivos', MOTIVOS, d.get('motivos', [])) }}
+          <input name="motivo_otro" class="form-control mt-2" placeholder="Otro motivo" value="{{ d.get('motivo_otro', '') }}">
+        </div>
+      </div>
+
+      <div class="card shadow-sm border-0 rounded-4 mb-3 sec">
+        <div class="card-body">
+          {{ area('hea', 'Historia de la enfermedad actual', 4) }}
+          {{ area('antecedentes', 'Antecedentes', 2, OTROS_NORMALES.antecedentes) }}
+          {% if d.get('sexo') != 'M' %}
+          <label class="form-label fw-semibold small mb-1">Antecedentes obstétricos</label>
+          <div class="row g-2">
+            {% for k, l in [('obst_g','G'),('obst_p','P'),('obst_a','A'),('obst_c','C')] %}
+            <div class="col-2"><input name="{{ k }}" class="form-control form-control-sm text-center" placeholder="{{ l }}" value="{{ d.get(k, '') }}" inputmode="numeric"></div>
+            {% endfor %}
+            <div class="col-4"><input type="date" name="obst_fum" class="form-control form-control-sm" title="FUM" value="{{ d.get('obst_fum', '') }}"></div>
+          </div>
+          {% endif %}
+        </div>
+      </div>
+
+      <div class="card shadow-sm border-0 rounded-4 mb-3 sec">
+        <div class="card-body">
+          <h6 class="text-uppercase text-muted small">Origen de la enfermedad</h6>
+          {{ chips('origen', ORIGENES, d.get('origen', [])) }}
+          <input name="origen_otro" class="form-control mt-2" placeholder="Otro origen" value="{{ d.get('origen_otro', '') }}">
+        </div>
+      </div>
+
+      <div class="card shadow-sm border-0 rounded-4 mb-3 sec">
+        <div class="card-body">
+          <h6 class="text-uppercase text-muted small">Signos vitales <span class="text-danger">(medidos, no se autocompletan)</span></h6>
+          <div class="row g-2 vital">
+            <div class="col-6 col-md-4">
+              <label class="small">TA (mmHg)</label>
+              <div class="input-group">
+                <input name="ta_sis" class="form-control" value="{{ d.get('ta_sis','') }}" inputmode="numeric" placeholder="Sist.">
+                <span class="input-group-text">/</span>
+                <input name="ta_dia" class="form-control" value="{{ d.get('ta_dia','') }}" inputmode="numeric" placeholder="Diast.">
+              </div>
+            </div>
+            {% for k, l in [('fc','FC (lpm)'),('fr','FR (rpm)'),('pulso','Pulso'),('sao2','SaO2 (%)'),('temp','Temp. (°C)'),('fcf','FCF')] %}
+            <div class="col-3 col-md-2">
+              <label class="small">{{ l }}</label>
+              <input name="{{ k }}" class="form-control" value="{{ d.get(k,'') }}" inputmode="decimal">
+            </div>
+            {% endfor %}
+          </div>
+          <div class="row g-2 mt-1 align-items-end">
+            {% for k, l, n in [('gcs_o','Ocular',4),('gcs_v','Verbal',5),('gcs_m','Motora',6)] %}
+            <div class="col-3">
+              <label class="small">Glasgow {{ l }}</label>
+              <select name="{{ k }}" class="form-select gcs">
+                <option value=""></option>
+                {% for i in range(n, 0, -1) %}<option {% if d.get(k)|string == i|string %}selected{% endif %}>{{ i }}</option>{% endfor %}
+              </select>
+            </div>
+            {% endfor %}
+            <div class="col-3">
+              <div class="small">Total</div>
+              <div class="fs-5 fw-bold" id="gcsTotal">{{ gcs_total if gcs_total is not none else '—' }}/15</div>
+              <button type="button" class="btn btn-sm btn-outline-success py-0" id="gcs15">15/15</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="col-lg-6">
+      <div class="card shadow-sm border-0 rounded-4 mb-3 sec">
+        <div class="card-body">
+          <h6 class="text-uppercase text-muted small">Examen físico relevante</h6>
+          {% for k, label, normal in EXAMEN_FISICO %}
+            {% if k == 'ex_tacto_vaginal' and d.get('sexo') == 'M' %}
+              {{ area(k, label, 1, 'No aplica.') }}
+            {% else %}
+              {{ area(k, label, 2 if k not in ('ex_genitales','ex_tacto_rectal','ex_tacto_vaginal') else 1, normal) }}
+            {% endif %}
+          {% endfor %}
+        </div>
+      </div>
+    </div>
+
+    <div class="col-lg-6">
+      <div class="card shadow-sm border-0 rounded-4 mb-3 sec">
+        <div class="card-body">
+          <h6 class="text-uppercase text-muted small">Laboratorios</h6>
+          {{ chips('labs', LABS, d.get('labs', [])) }}
+          <input name="labs_otros" class="form-control mt-2" placeholder="Otros laboratorios" value="{{ d.get('labs_otros','') }}">
+          <h6 class="text-uppercase text-muted small mt-3">Imágenes</h6>
+          {{ chips('imagenes', IMAGENES, d.get('imagenes', [])) }}
+          <div class="row g-2 mt-1">
+            <div class="col-md-6"><input name="imagenes_parte" class="form-control" placeholder="Parte del cuerpo" value="{{ d.get('imagenes_parte','') }}"></div>
+            <div class="col-md-6"><input name="imagenes_otras" class="form-control" placeholder="Otras imágenes" value="{{ d.get('imagenes_otras','') }}"></div>
+          </div>
+        </div>
+      </div>
+      <div class="card shadow-sm border-0 rounded-4 mb-3 sec">
+        <div class="card-body">
+          {{ area('diagnosticos', 'Diagnósticos', 3) }}
+          {{ area('manejo', 'Manejo y medicación de emergencia', 3) }}
+        </div>
+      </div>
+    </div>
+
+    <div class="col-lg-6">
+      <div class="card shadow-sm border-0 rounded-4 mb-3 sec">
+        <div class="card-body">
+          <h6 class="text-uppercase text-muted small">Procedimientos</h6>
+          {{ chips('procedimientos', PROCEDIMIENTOS, d.get('procedimientos', [])) }}
+          <input name="proc_otros" class="form-control mt-2" placeholder="Otros procedimientos" value="{{ d.get('proc_otros','') }}">
+
+          <h6 class="text-uppercase text-muted small mt-3">Interconsulta</h6>
+          {{ chips('interconsulta', [('no','No'),('si','Sí')], d.get('interconsulta',''), 'radio') }}
+          <div class="row g-2 mt-1">
+            <div class="col-md-6"><input name="especialidad" class="form-control" placeholder="Especialidad" value="{{ d.get('especialidad','') }}"></div>
+            <div class="col-md-6"><input name="especialista" class="form-control" placeholder="Especialista" value="{{ d.get('especialista','') }}"></div>
+          </div>
+
+          <h6 class="text-uppercase text-muted small mt-3">Destino</h6>
+          {{ chips('destino', DESTINOS, d.get('destino',''), 'radio') }}
+          <input name="referido_a" class="form-control mt-2" placeholder="Referido a (centro)" value="{{ d.get('referido_a','') }}">
+        </div>
+      </div>
+      <div class="card shadow-sm border-0 rounded-4 mb-3 sec">
+        <div class="card-body">
+          {{ area('observaciones', 'Observaciones y comentario final', 4) }}
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="sticky-actions d-flex flex-wrap gap-2 justify-content-end rounded-3">
+    <a href="{{ url_for('hc.tablero') }}" class="btn btn-outline-secondary">Volver a la cola</a>
+    <a href="{{ url_for('hc.pdf', hc_id=hc.id) }}" target="_blank" class="btn btn-outline-secondary"><i class="bi bi-eye"></i> Vista previa</a>
+    <button name="accion" value="guardar" class="btn btn-outline-primary"><i class="bi bi-save me-1"></i>Guardar</button>
+    <button name="accion" value="firmar" class="btn btn-primary" {% if not es_medico %}disabled title="Requiere exequátur en su perfil"{% endif %}>
+      <i class="bi bi-pen me-1"></i>Guardar y firmar
+    </button>
+  </div>
+</form>
+
+<script>
+  (function () {
+    const hidden = document.getElementById("autocompletados");
+    const auto = new Set(hidden.value ? hidden.value.split(",") : []);
+    const sync = () => { hidden.value = [...auto].join(","); };
+
+    function setNormal(el) {
+      el.value = el.dataset.normalText;
+      el.classList.add("is-auto");
+      auto.add(el.name); sync();
+    }
+    document.querySelectorAll("[data-normal]").forEach(b =>
+      b.addEventListener("click", () => setNormal(document.getElementById(b.dataset.normal))));
+
+    // Si el médico edita un campo autocompletado, deja de contar como "autocompletado"
+    document.querySelectorAll("[data-normal-text]").forEach(el =>
+      el.addEventListener("input", () => { el.classList.remove("is-auto"); auto.delete(el.name); sync(); }));
+
+    document.getElementById("btnAutoNormal").addEventListener("click", () => {
+      let n = 0;
+      document.querySelectorAll("[data-normal-text]").forEach(el => {
+        if (!el.value.trim()) { setNormal(el); n++; }
+      });
+      const ic = document.querySelectorAll('[name="interconsulta"]');
+      if (![...ic].some(r => r.checked)) { document.getElementById("interconsulta_no").checked = true; }
+      const btn = document.getElementById("btnAutoNormal");
+      btn.innerHTML = `<i class="bi bi-check2-all me-1"></i> ${n} campos completados como normales`;
+    });
+
+    // Glasgow
+    const gcs = [...document.querySelectorAll("select.gcs")];
+    const tot = () => {
+      const v = gcs.map(s => parseInt(s.value));
+      document.getElementById("gcsTotal").textContent = (v.every(x => !isNaN(x)) ? v.reduce((a, b) => a + b) : "—") + "/15";
+    };
+    gcs.forEach(s => s.addEventListener("change", tot));
+    document.getElementById("gcs15").addEventListener("click", () => {
+      gcs[0].value = "4"; gcs[1].value = "5"; gcs[2].value = "6"; tot();
+    });
+
+    // Aviso si se sale sin guardar
+    let sucio = false;
+    const f = document.getElementById("hcForm");
+    f.addEventListener("input", () => sucio = true);
+    f.addEventListener("change", () => sucio = true);
+    f.addEventListener("submit", () => sucio = false);
+    window.addEventListener("beforeunload", e => { if (sucio) { e.preventDefault(); e.returnValue = ""; } });
+  })();
+</script>
+{% endblock %}

@@ -2,7 +2,7 @@
 {% block title %}{{ 'Editar hospital' if h else 'Nuevo hospital' }}{% endblock %}
 
 {% block content %}
-<div class="container py-3" style="max-width: 600px;">
+<div class="container py-3" style="max-width: 680px;">
   <div class="card shadow-sm border-0 rounded-4">
     <div class="card-header bg-primary text-white rounded-top-4">
       <h5 class="mb-0">
@@ -23,7 +23,7 @@
                  required>
         </div>
 
-        <!-- Estado (compatible con backend actual: activo = "1"/"0") -->
+        <!-- Estado -->
         <div class="col-12">
           <label class="form-label fw-semibold">Estado</label>
           <select name="activo" class="form-select">
@@ -32,31 +32,71 @@
           </select>
         </div>
 
-        <!-- Logo -->
-        <div class="col-12">
-          <label class="form-label fw-semibold">Logo del hospital</label>
-          <input type="file"
-                 name="logo"
-                 class="form-control"
-                 accept="image/*">
-          <div class="form-text">
-            Recomendado: PNG, JPG o JPEG. El archivo se guarda en <code>static/img/</code>.
-          </div>
+        <div class="col-12 form-section-title text-uppercase mt-3">
+          Logos del encabezado de formularios (Historia Clínica DEM-FOCEAS-001)
+        </div>
 
+        <!-- Logo hospital -->
+        <div class="col-md-6 col-12">
+          <label class="form-label fw-semibold">Logo del hospital</label>
+          <input type="file" name="logo_file" class="form-control" accept="image/png,image/jpeg,image/gif" data-preview="prevHosp">
+          <div class="form-text">Va a la izquierda. Ideal PNG con fondo transparente, horizontal.</div>
           {% if h and h.logo_filename %}
-            <div class="mt-3">
-              <small class="text-muted d-block mb-1">Logo actual:</small>
-              <img src="{{ url_for('static', filename='img/' ~ h.logo_filename) }}"
-                   alt="Logo hospital"
-                   style="max-height:70px;"
-                   class="border rounded-3 p-1 bg-white">
+            <div class="form-check mt-1">
+              <input class="form-check-input" type="checkbox" name="borrar_logo" id="borrar_logo">
+              <label class="form-check-label small" for="borrar_logo">Quitar logo actual</label>
             </div>
+          {% endif %}
+        </div>
+
+        <!-- Logo regional -->
+        <div class="col-md-6 col-12">
+          <label class="form-label fw-semibold">Logo de la Regional de Salud</label>
+          <input type="file" name="logo_regional_file" class="form-control" accept="image/png,image/jpeg,image/gif" data-preview="prevReg">
+          <div class="form-text">Va al centro. Si no se sube, se usa el sello SRS por defecto.</div>
+          {% if h and h.logo_regional_filename %}
+            <div class="form-check mt-1">
+              <input class="form-check-input" type="checkbox" name="borrar_logo_regional" id="borrar_logo_regional">
+              <label class="form-check-label small" for="borrar_logo_regional">Usar el logo regional por defecto</label>
+            </div>
+          {% endif %}
+        </div>
+
+        <!-- Vista previa del encabezado -->
+        <div class="col-12">
+          <div class="small text-muted mb-1">Vista previa del encabezado</div>
+          <div class="border rounded-3 bg-white p-2" style="font-family: Helvetica, Arial, sans-serif;">
+            <div class="d-flex align-items-center" style="height: 70px;">
+              <div style="width: 33%; height: 100%;" class="d-flex align-items-center">
+                <img id="prevHosp" alt="" style="max-height: 62px; max-width: 100%;"
+                     src="{{ h.get_logo_url() if h and h.logo_filename else '' }}"
+                     {% if not (h and h.logo_filename) %}hidden{% endif %}>
+                {% if not (h and h.logo_filename) %}
+                  <span class="small text-muted" id="prevHospTxt">(nombre del hospital en texto)</span>
+                {% endif %}
+              </div>
+              <div style="width: 34%; height: 100%;" class="d-flex justify-content-center align-items-center">
+                <img id="prevReg" alt="" style="max-height: 66px;"
+                     src="{{ h.get_logo_regional_url() if h else url_for('static', filename='img/logo_regional.png') }}">
+              </div>
+              <div style="width: 33%; color: #005476; font-size: 10px; text-align: right; line-height: 1.35;">
+                Historia Clínica Sala de Emergencia<br>DEM-FOCEAS-001 Versión: 02<br>
+                <span style="font-size: 8px;">Fecha de aprobación: 20/6/2022</span>
+              </div>
+            </div>
+            <div style="background: #005476; height: 12px; margin-top: 6px;"></div>
+          </div>
+          {% if h %}
+            <a class="btn btn-sm btn-outline-primary mt-2" target="_blank"
+               href="{{ url_for('hc.formato_vacio', hospital_id=h.id) }}">
+              <i class="bi bi-file-earmark-pdf me-1"></i> Ver formulario en blanco (PDF)
+            </a>
           {% endif %}
         </div>
 
         <!-- Botones -->
         <div class="col-12 d-flex justify-content-between mt-2">
-          <a href="{{ url_for('hospitales.list_hosp') }}" class="btn btn-outline-secondary">
+          <a href="{{ url_for('hospitales_list') }}" class="btn btn-outline-secondary">
             Volver
           </a>
           <button type="submit" class="btn btn-primary">
@@ -68,4 +108,16 @@
     </div>
   </div>
 </div>
+
+<script>
+  document.querySelectorAll("[data-preview]").forEach(inp => inp.addEventListener("change", () => {
+    const f = inp.files && inp.files[0];
+    if (!f) return;
+    const img = document.getElementById(inp.dataset.preview);
+    img.src = URL.createObjectURL(f);
+    img.hidden = false;
+    const t = document.getElementById("prevHospTxt");
+    if (t && inp.dataset.preview === "prevHosp") t.remove();
+  }));
+</script>
 {% endblock %}

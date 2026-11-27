@@ -94,6 +94,9 @@ class Hospital(db.Model):
     # Guarda ruta relativa (puede ser "logo.png" o "img/logo.png")
     logo_filename = db.Column(db.String(255), nullable=True)
 
+    # Logo de la Regional de Salud (encabezado de formularios SNS)
+    logo_regional_filename = db.Column(db.String(255), nullable=True)
+
     __table_args__ = {
         "mysql_engine": "InnoDB",
         "mysql_charset": "utf8mb4",
@@ -139,6 +142,26 @@ class Hospital(db.Model):
         if not normalized:
             return None
         # normalized = "img/archivo.png"
+        return os.path.join(current_app.static_folder, normalized.replace("/", os.sep))
+
+    def _normalized_regional_path(self) -> str | None:
+        if not self.logo_regional_filename:
+            return None
+        path = self.logo_regional_filename.replace("\\", "/")
+        return path if path.startswith("img/") else f"img/{path}"
+
+    def get_logo_regional_url(self):
+        from flask import url_for
+
+        normalized = self._normalized_regional_path() or "img/logo_regional.png"
+        return url_for("static", filename=normalized)
+
+    def get_logo_regional_fs_path(self):
+        from flask import current_app
+
+        normalized = self._normalized_regional_path()
+        if not normalized:
+            return None
         return os.path.join(current_app.static_folder, normalized.replace("/", os.sep))
 
 
@@ -411,3 +434,91 @@ class GuardiaCalendarioMensual(db.Model):
             f"<GuardiaCalendarioMensual {self.hospital} medico={self.medico_id} "
             f"{self.mes:02d}/{self.anio} dias={self.dias}>"
         )
+
+# ======================================================
+#   HISTORIA CLÍNICA DE EMERGENCIA (DEM-FOCEAS-001)
+# ======================================================
+class HistoriaClinica(db.Model):
+    """
+    Historia Clínica Sala de Emergencia (formulario SNS DEM-FOCEAS-001).
+
+    Las columnas indexadas sirven para la cola de atención y las búsquedas;
+    el contenido completo del formulario vive en `datos` (JSON).
+    Estados: espera -> atencion -> firmada
+    """
+
+    __tablename__ = "historias_clinicas"
+
+    id = db.Column(db.Integer, primary_key=True)
+    hospital = db.Column(db.String(200), nullable=False, index=True)
+    expediente = db.Column(db.String(50), nullable=True, index=True)
+
+    llegada_at = db.Column(db.DateTime, nullable=False, index=True, default=now_local_naive)
+    prioridad = db.Column(db.Integer, nullable=True, index=True)  # 1..5 (triaje)
+    estado = db.Column(db.String(20), nullable=False, default="espera", index=True)
+
+    paciente_nombre = db.Column(db.String(200), nullable=False, index=True)
+    paciente_documento = db.Column(db.String(40), nullable=True, index=True)
+
+    # JSON con todos los campos del formulario
+    datos = db.Column(db.Text, nullable=False, default="{}")
+
+    created_at = db.Column(db.DateTime, nullable=False, default=now_local_naive)
+    created_by_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=True, index=True)
+    created_by = db.relationship("User", foreign_keys=[created_by_id])
+
+    medico_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=True, index=True)
+    medico = db.relationship("User", foreign_keys=[medico_id])
+    atencion_at = db.Column(db.DateTime, nullable=True)
+    updated_at = db.Column(db.DateTime, nullable=True)
+
+    # Firma electrónica (registro para auditoría)
+    firmado_at = db.Column(db.DateTime, nullable=True, index=True)
+    firmado_por_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=True)
+    firmado_por = db.relationship("User", foreign_keys=[firmado_por_id])
+    firma_nombre = db.Column(db.String(255), nullable=True)
+    firma_exequatur = db.Column(db.String(20), nullable=True)
+    firma_hash = db.Column(db.String(64), nullable=True)
+
+    __table_args__ = (
+        db.Index("ix_hc_hospital_estado", "hospital", "estado"),
+        {
+            "mysql_engine": "InnoDB",
+            "mysql_charset": "utf8mb4",
+            "mysql_collate": "utf8mb4_unicode_ci",
+        },
+    )
+
+    @property
+    def firmada(self) -> bool:
+        return self.estado == "firmada"
+
+    def __repr__(self) -> str:  # pragma: no cover
+        return f"<HistoriaClinica {self.id} {self.paciente_nombre} {self.estado}>"
+
+
+class HistoriaClinicaAudit(db.Model):
+    """Bitácora inmutable de acciones sobre cada historia clínica."""
+
+    __tablename__ = "historias_clinicas_audit"
+
+    id = db.Column(db.Integer, primary_key=True)
+    historia_id = db.Column(
+        db.Integer, db.ForeignKey("historias_clinicas.id"), nullable=False, index=True
+    )
+    historia = db.relationship(
+        "HistoriaClinica",
+        backref=db.backref("auditoria", lazy=True, order_by="HistoriaClinicaAudit.id"),
+    )
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=True, index=True)
+    usuario = db.Column(db.String(255), nullable=True)
+    accion = db.Column(db.String(40), nullable=False)
+    detalle = db.Column(db.Text, nullable=True)
+    ip = db.Column(db.String(64), nullable=True)
+    at = db.Column(db.DateTime, nullable=False, default=now_local_naive, index=True)
+
+    __table_args__ = {
+        "mysql_engine": "InnoDB",
+        "mysql_charset": "utf8mb4",
+        "mysql_collate": "utf8mb4_unicode_ci",
+    }

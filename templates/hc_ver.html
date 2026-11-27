@@ -1,0 +1,160 @@
+{% extends "base.html" %}
+{% block title %}Historia clínica — {{ hc.paciente_nombre }}{% endblock %}
+
+{% block content %}
+{% set p = PRIORIDADES.get(hc.prioridad) %}
+{% set auto = d.get('autocompletados', []) %}
+{% macro lista(sel, opciones) %}{{ etiquetas(sel, opciones) }}{% endmacro %}
+{% macro fila(label, valor) %}{% if valor %}<dt class="col-sm-4 text-muted fw-normal">{{ label }}</dt><dd class="col-sm-8">{{ valor }}</dd>{% endif %}{% endmacro %}
+
+<div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+  <span class="badge fs-6" style="background: {{ p.color if p else '#adb5bd' }}; color: {{ p.texto if p else '#000' }}">Triaje {{ p.label if p else '—' }}</span>
+  <h4 class="mb-0 flex-grow-1">{{ hc.paciente_nombre }}</h4>
+  {% if hc.firmada %}
+    <span class="badge bg-success fs-6"><i class="bi bi-patch-check"></i> Firmada</span>
+  {% else %}
+    <span class="badge bg-warning text-dark fs-6">Sin firmar</span>
+  {% endif %}
+</div>
+
+{% if hc.firmada %}
+<div class="alert {{ 'alert-success' if integridad else 'alert-danger' }} d-flex gap-2 align-items-start">
+  <i class="bi {{ 'bi-shield-check' if integridad else 'bi-shield-exclamation' }} fs-4"></i>
+  <div>
+    Firmada electrónicamente por <strong>{{ hc.firma_nombre }}</strong> (Exequátur {{ hc.firma_exequatur }})
+    el {{ hc.firmado_at.strftime('%d/%m/%Y a las %I:%M %p').lower() }}.<br>
+    Código de verificación: <code class="fs-6">{{ codigo }}</code> ·
+    {% if integridad %}El contenido no ha cambiado desde la firma.{% else %}<strong>ATENCIÓN: el contenido no coincide con lo firmado.</strong>{% endif %}
+  </div>
+</div>
+{% endif %}
+
+<div class="d-flex flex-wrap gap-2 mb-3">
+  <a class="btn btn-primary" href="{{ url_for('hc.pdf', hc_id=hc.id) }}" target="_blank">
+    <i class="bi bi-printer me-1"></i>{{ 'Imprimir formulario' if hc.firmada else 'Vista previa (borrador)' }}
+  </a>
+  {% if not hc.firmada %}
+    <a class="btn btn-outline-primary" href="{{ url_for('hc.atender', hc_id=hc.id) }}"><i class="bi bi-pencil me-1"></i>Seguir editando</a>
+    <button class="btn btn-success" data-bs-toggle="modal" data-bs-target="#firmaModal" {% if not es_medico %}disabled{% endif %}>
+      <i class="bi bi-pen me-1"></i>Firmar
+    </button>
+    {% if not es_medico %}<span class="small text-muted align-self-center">Para firmar registre su exequátur en <a href="{{ url_for('perfil') }}">Mi perfil</a>.</span>{% endif %}
+  {% endif %}
+  <a class="btn btn-outline-secondary ms-auto" href="{{ url_for('hc.tablero') }}">Volver a la cola</a>
+</div>
+
+<div class="row g-3">
+  <div class="col-lg-6">
+    <div class="card border-0 shadow-sm rounded-4 mb-3"><div class="card-body">
+      <h6 class="text-uppercase small text-muted">Información general y personal</h6>
+      <dl class="row small mb-0">
+        {{ fila('Expediente', hc.expediente) }}
+        {{ fila('Fecha', fmt_fecha(d.get('fecha'))) }}
+        {{ fila('Llegada / clasificación', [d.get('hora_llegada'), d.get('hora_clasificacion'), d.get('hora_fin_clasificacion')]|select|join(' · ')) }}
+        {{ fila('Sexo / edad', [{'M':'Masculino','F':'Femenino'}.get(d.get('sexo'), ''), (d.get('edad') ~ ' años') if d.get('edad') else '']|select|join(' · ')) }}
+        {{ fila('Documento', d.get('documento')) }}
+        {{ fila('Aseguradora / NSS', [d.get('aseguradora'), d.get('nss')]|select|join(' · ')) }}
+        {{ fila('Alérgico(a)', d.get('alergico')) }}
+        {{ fila('Dirección', d.get('direccion')) }}
+        {{ fila('Teléfono', d.get('telefono')) }}
+        {{ fila('Acompañante', [d.get('acompanante'), d.get('parentesco'), d.get('acomp_telefono')]|select|join(' · ')) }}
+      </dl>
+    </div></div>
+
+    <div class="card border-0 shadow-sm rounded-4 mb-3"><div class="card-body">
+      <h6 class="text-uppercase small text-muted">Consulta</h6>
+      <dl class="row small mb-0">
+        {{ fila('Motivos', [lista(d.get('motivos', []), MOTIVOS), d.get('motivo_otro')]|select|join(', ')) }}
+        {{ fila('Enfermedad actual', d.get('hea')) }}
+        {{ fila('Antecedentes', d.get('antecedentes')) }}
+        {{ fila('Origen', [lista(d.get('origen', []), ORIGENES), d.get('origen_otro')]|select|join(', ')) }}
+        {{ fila('TA', (d.get('ta_sis') ~ '/' ~ d.get('ta_dia') ~ ' mmHg') if d.get('ta_sis') else '') }}
+        {{ fila('FC · FR · SaO2 · T°', [d.get('fc'), d.get('fr'), (d.get('sao2') ~ '%') if d.get('sao2') else '', (d.get('temp') ~ '°C') if d.get('temp') else '']|select|join(' · ')) }}
+        {{ fila('Glasgow', (gcs_total ~ '/15') if gcs_total else '') }}
+      </dl>
+    </div></div>
+  </div>
+
+  <div class="col-lg-6">
+    <div class="card border-0 shadow-sm rounded-4 mb-3"><div class="card-body">
+      <h6 class="text-uppercase small text-muted">Examen físico</h6>
+      <dl class="row small mb-0">
+        {% for k, label, _n in EXAMEN_FISICO %}
+          {% if d.get(k) %}
+          <dt class="col-sm-4 text-muted fw-normal">{{ label }}</dt>
+          <dd class="col-sm-8">{{ d.get(k) }}{% if k in auto %} <span class="badge bg-warning-subtle text-dark border">normal</span>{% endif %}</dd>
+          {% endif %}
+        {% endfor %}
+      </dl>
+    </div></div>
+
+    <div class="card border-0 shadow-sm rounded-4 mb-3"><div class="card-body">
+      <h6 class="text-uppercase small text-muted">Plan y destino</h6>
+      <dl class="row small mb-0">
+        {{ fila('Laboratorios', [lista(d.get('labs', []), LABS), d.get('labs_otros')]|select|join(', ')) }}
+        {{ fila('Imágenes', [lista(d.get('imagenes', []), IMAGENES), d.get('imagenes_otras'), d.get('imagenes_parte')]|select|join(', ')) }}
+        {{ fila('Diagnósticos', d.get('diagnosticos')) }}
+        {{ fila('Manejo', d.get('manejo')) }}
+        {{ fila('Procedimientos', [lista(d.get('procedimientos', []), PROCEDIMIENTOS), d.get('proc_otros')]|select|join(', ')) }}
+        {{ fila('Interconsulta', ('Sí — ' ~ d.get('especialidad') ~ ' ' ~ d.get('especialista')) if d.get('interconsulta') == 'si' else ('No' if d.get('interconsulta') == 'no' else '')) }}
+        {{ fila('Destino', [dict(DESTINOS).get(d.get('destino'), ''), d.get('referido_a') if d.get('destino') == 'referido' else '']|select|join(' ')) }}
+        {{ fila('Observaciones', d.get('observaciones')) }}
+      </dl>
+    </div></div>
+  </div>
+</div>
+
+<div class="card border-0 shadow-sm rounded-4 mb-3"><div class="card-body">
+  <h6 class="text-uppercase small text-muted">Bitácora de auditoría</h6>
+  <ul class="list-group list-group-flush small">
+    {% for a in hc.auditoria %}
+      <li class="list-group-item px-0 d-flex flex-wrap gap-2">
+        <span class="text-muted" style="min-width: 9.5rem">{{ a.at.strftime('%d/%m/%Y %I:%M:%S %p').lower() }}</span>
+        <span class="fw-semibold" style="min-width: 8rem">{{ a.accion|replace('_', ' ')|capitalize }}</span>
+        <span>{{ a.usuario or '—' }}</span>
+        {% if a.detalle %}<span class="text-muted">· {{ a.detalle }}</span>{% endif %}
+      </li>
+    {% endfor %}
+  </ul>
+</div></div>
+
+{% if not hc.firmada and es_medico %}
+<div class="modal fade" id="firmaModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <form class="modal-content" method="POST" action="{{ url_for('hc.firmar', hc_id=hc.id) }}">
+      <div class="modal-header">
+        <h5 class="modal-title"><i class="bi bi-pen me-1"></i> Firmar historia clínica</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body">
+        {% if faltantes %}
+          <div class="alert alert-warning small py-2">
+            <strong>Campos vacíos:</strong> {{ faltantes|join(', ') }}.
+          </div>
+        {% endif %}
+        {% if auto %}
+          <div class="alert alert-light border small py-2">
+            {{ auto|length }} campos fueron completados con valores normales. Al firmar, usted certifica que fueron evaluados.
+          </div>
+        {% endif %}
+        <p class="small mb-2">
+          Firmará como <strong>{{ current_user.nombre }} {{ current_user.apellido }}</strong>,
+          exequátur <strong>{{ current_user.exequatur }}</strong>. Después de firmar la historia no podrá modificarse.
+        </p>
+        <label class="form-label fw-semibold">Confirme con su contraseña</label>
+        <input type="password" name="password" class="form-control" required autocomplete="current-password" autofocus>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancelar</button>
+        <button class="btn btn-success"><i class="bi bi-pen me-1"></i>Firmar</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% if abrir_firma %}
+<script>
+  document.addEventListener("DOMContentLoaded", () => new bootstrap.Modal(document.getElementById("firmaModal")).show());
+</script>
+{% endif %}
+{% endif %}
+{% endblock %}

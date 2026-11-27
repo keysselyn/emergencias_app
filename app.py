@@ -167,6 +167,14 @@ def load_user(user_id):
 
 
 # ==============================
+# HISTORIA CLÍNICA DE EMERGENCIA (DEM-FOCEAS-001)
+# ==============================
+from historia_clinica import bp as historia_clinica_bp
+
+app.register_blueprint(historia_clinica_bp)
+
+
+# ==============================
 # DECORADORES DE PERMISOS
 # ==============================
 def admin_required(fn):
@@ -1480,6 +1488,18 @@ def emergencias_resumen_pdf():
 # ======================================================================
 #   CRUD HOSPITALES (ADMIN GENERAL)
 # ======================================================================
+def _guardar_logo_subido(file_storage, prefijo: str):
+    """Guarda un logo subido en static/img/ y devuelve la ruta relativa 'img/...'.
+    Devuelve None si no se subió archivo; lanza ValueError si el tipo no es válido."""
+    if not file_storage or not file_storage.filename:
+        return None
+    if not allowed_logo_file(file_storage.filename):
+        raise ValueError("Tipo de logo no permitido. Use PNG/JPG/JPEG/GIF.")
+    safe_name = f"{prefijo}_{uuid.uuid4().hex[:8]}_{secure_filename(file_storage.filename)}"
+    file_storage.save(os.path.join(UPLOAD_FOLDER_LOGOS, safe_name))
+    return f"{LOGOS_SUBFOLDER}/{safe_name}"
+
+
 @app.route("/hospitales")
 @login_required
 @admin_required
@@ -1506,20 +1526,21 @@ def hospitales_nuevo():
             flash("Ya existe un hospital con ese nombre.", "danger")
             return render_template("hosp_form.html")
 
-        logo_filename_db = None
-        if logo_file and logo_file.filename:
-            if not allowed_logo_file(logo_file.filename):
-                flash("Tipo de logo no permitido. Use PNG/JPG/JPEG/GIF.", "danger")
-                return render_template("hosp_form.html")
-
-            safe_name = secure_filename(logo_file.filename)
-            save_path = os.path.join(UPLOAD_FOLDER_LOGOS, safe_name)
-            logo_file.save(save_path)
-            logo_filename_db = os.path.join(LOGOS_SUBFOLDER, safe_name).replace(
-                "\\", "/"
+        try:
+            logo_filename_db = _guardar_logo_subido(logo_file, "hosp")
+            logo_regional_db = _guardar_logo_subido(
+                request.files.get("logo_regional_file"), "regional"
             )
+        except ValueError as e:
+            flash(str(e), "danger")
+            return render_template("hosp_form.html")
 
-        h = Hospital(nombre=nombre, activo=True, logo_filename=logo_filename_db)
+        h = Hospital(
+            nombre=nombre,
+            activo=request.form.get("activo", "1") in ("1", "on"),
+            logo_filename=logo_filename_db,
+            logo_regional_filename=logo_regional_db,
+        )
         db.session.add(h)
         db.session.commit()
         flash("Hospital creado.", "success")
@@ -1536,7 +1557,7 @@ def hospitales_editar(h_id):
 
     if request.method == "POST":
         nombre = (request.form.get("nombre") or "").strip()
-        activo = True if request.form.get("activo") == "on" else False
+        activo = request.form.get("activo") in ("1", "on")
         logo_file = request.files.get("logo_file")
         borrar_logo = True if request.form.get("borrar_logo") == "on" else False
 
@@ -1556,18 +1577,21 @@ def hospitales_editar(h_id):
 
         if borrar_logo:
             h.logo_filename = None
+        if request.form.get("borrar_logo_regional") == "on":
+            h.logo_regional_filename = None
 
-        if logo_file and logo_file.filename:
-            if not allowed_logo_file(logo_file.filename):
-                flash("Tipo de logo no permitido. Use PNG/JPG/JPEG/GIF.", "danger")
-                return render_template("hosp_form.html", h=h)
-
-            safe_name = secure_filename(logo_file.filename)
-            save_path = os.path.join(UPLOAD_FOLDER_LOGOS, safe_name)
-            logo_file.save(save_path)
-            h.logo_filename = os.path.join(LOGOS_SUBFOLDER, safe_name).replace(
-                "\\", "/"
+        try:
+            nuevo_logo = _guardar_logo_subido(logo_file, "hosp")
+            nuevo_regional = _guardar_logo_subido(
+                request.files.get("logo_regional_file"), "regional"
             )
+        except ValueError as e:
+            flash(str(e), "danger")
+            return render_template("hosp_form.html", h=h)
+        if nuevo_logo:
+            h.logo_filename = nuevo_logo
+        if nuevo_regional:
+            h.logo_regional_filename = nuevo_regional
 
         db.session.commit()
         flash("Hospital actualizado.", "success")

@@ -1,0 +1,129 @@
+{% extends "base.html" %}
+{% block title %}Sala de Emergencia — Historias clínicas{% endblock %}
+
+{% block content %}
+<style>
+  .hc-card { border-left: 8px solid var(--prio, #adb5bd); border-radius: 14px; }
+  .prio-badge { display:inline-flex; align-items:center; justify-content:center;
+    min-width: 2.4rem; height: 2.4rem; border-radius: 10px; font-weight: 700; font-size: 1.05rem; }
+  .espera-min { font-variant-numeric: tabular-nums; }
+</style>
+
+<div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+  <div>
+    <h4 class="mb-0"><i class="bi bi-clipboard2-pulse me-1"></i> Sala de Emergencia</h4>
+    <div class="text-muted small">Historia Clínica DEM-FOCEAS-001 · cola ordenada por prioridad de triaje</div>
+  </div>
+  <a href="{{ url_for('hc.nuevo') }}" class="btn btn-primary">
+    <i class="bi bi-person-plus me-1"></i> Admisión de paciente
+  </a>
+</div>
+
+{% if not es_medico %}
+<div class="alert alert-light border small py-2">
+  <i class="bi bi-info-circle me-1"></i>
+  Para firmar historias, el médico debe tener su <strong>exequátur</strong> registrado en
+  <a href="{{ url_for('perfil') }}">Mi perfil</a>.
+</div>
+{% endif %}
+
+{% macro tarjeta(h) %}
+  {% set p = PRIORIDADES.get(h.prioridad) %}
+  {% set mins = ((ahora - h.llegada_at).total_seconds() // 60) | int %}
+  <div class="card hc-card shadow-sm mb-2" style="--prio: {{ p.color if p else '#adb5bd' }}">
+    <div class="card-body py-2 d-flex align-items-center gap-3">
+      <span class="prio-badge" style="background: {{ p.color if p else '#dee2e6' }}; color: {{ p.texto if p else '#000' }}"
+            title="{{ p.nombre if p else 'Sin triaje' }}">{{ p.label if p else '—' }}</span>
+      <div class="flex-grow-1 min-w-0">
+        <div class="fw-semibold text-truncate">{{ h.paciente_nombre }}</div>
+        <div class="small text-muted">
+          Exp. {{ h.expediente or '—' }}
+          {% if h.paciente_documento %} · {{ h.paciente_documento }}{% endif %}
+          · Llegó {{ h.llegada_at.strftime('%I:%M %p').lower() }}
+          · <span class="espera-min {% if mins > 60 %}text-danger fw-semibold{% endif %}">{{ mins // 60 }}h {{ '%02d' % (mins % 60) }}m</span>
+          {% if h.estado == 'atencion' and h.medico %} · <i class="bi bi-person-badge"></i> {{ nombre_usuario(h.medico) }}{% endif %}
+        </div>
+      </div>
+      <div class="d-flex gap-1 flex-shrink-0">
+        <a class="btn btn-sm btn-outline-secondary" title="Editar admisión"
+           href="{{ url_for('hc.editar_admision', hc_id=h.id) }}"><i class="bi bi-pencil"></i></a>
+        <a class="btn btn-sm btn-primary" href="{{ url_for('hc.atender', hc_id=h.id) }}">
+          <i class="bi bi-heart-pulse me-1"></i>{{ 'Atender' if h.estado == 'espera' else 'Continuar' }}
+        </a>
+      </div>
+    </div>
+  </div>
+{% endmacro %}
+
+<div class="row g-3">
+  <div class="col-lg-6">
+    <h6 class="text-uppercase small text-muted mb-2">
+      En espera <span class="badge bg-secondary">{{ en_espera|length }}</span>
+    </h6>
+    {% for h in en_espera %}{{ tarjeta(h) }}{% else %}
+      <div class="text-muted small border rounded-3 p-3 text-center">No hay pacientes en espera.</div>
+    {% endfor %}
+  </div>
+  <div class="col-lg-6">
+    <h6 class="text-uppercase small text-muted mb-2">
+      En atención / pendientes de firma <span class="badge bg-warning text-dark">{{ en_atencion|length }}</span>
+    </h6>
+    {% for h in en_atencion %}{{ tarjeta(h) }}{% else %}
+      <div class="text-muted small border rounded-3 p-3 text-center">Nadie en atención.</div>
+    {% endfor %}
+  </div>
+</div>
+
+<hr class="my-4">
+
+<div class="d-flex flex-wrap align-items-end justify-content-between gap-2 mb-2">
+  <h6 class="text-uppercase small text-muted mb-0">Historias firmadas</h6>
+  <form class="d-flex gap-2" method="get">
+    <input type="search" name="q" value="{{ buscar }}" class="form-control form-control-sm"
+           placeholder="Nombre, cédula o expediente">
+    <input type="date" name="fecha" value="{{ f_fecha }}" class="form-control form-control-sm" style="max-width: 10rem">
+    <button class="btn btn-sm btn-outline-primary"><i class="bi bi-search"></i></button>
+  </form>
+</div>
+
+<div class="list-group">
+  {% for h in firmadas %}
+    {% set p = PRIORIDADES.get(h.prioridad) %}
+    <div class="list-group-item d-flex align-items-center gap-3">
+      <span class="prio-badge" style="min-width:2rem;height:2rem;font-size:.85rem;background: {{ p.color if p else '#dee2e6' }}; color: {{ p.texto if p else '#000' }}">{{ p.label if p else '—' }}</span>
+      <div class="flex-grow-1 min-w-0">
+        <div class="fw-semibold text-truncate">{{ h.paciente_nombre }}</div>
+        <div class="small text-muted">
+          Exp. {{ h.expediente }} · {{ h.llegada_at.strftime('%d/%m/%Y %I:%M %p').lower() }}
+          · Firmó {{ h.firma_nombre }}
+        </div>
+      </div>
+      <a class="btn btn-sm btn-outline-secondary" href="{{ url_for('hc.ver', hc_id=h.id) }}" title="Ver"><i class="bi bi-eye"></i></a>
+      <a class="btn btn-sm btn-outline-primary" href="{{ url_for('hc.pdf', hc_id=h.id) }}" target="_blank" title="Imprimir"><i class="bi bi-printer"></i></a>
+    </div>
+  {% else %}
+    <div class="list-group-item text-muted small">Sin resultados.</div>
+  {% endfor %}
+</div>
+
+<script>
+  // Refresca la cola cuando llega un paciente nuevo (sin interrumpir si se está escribiendo)
+  (function () {
+    let estado = null;
+    async function revisar() {
+      try {
+        const r = await fetch("{{ url_for('hc.api_cola') }}", {cache: "no-store"});
+        const j = await r.json();
+        const clave = j.abiertas + ":" + j.ultimo;
+        if (estado !== null && clave !== estado) {
+          const a = document.activeElement;
+          if (!a || !["INPUT", "TEXTAREA", "SELECT"].includes(a.tagName)) location.reload();
+        }
+        estado = clave;
+      } catch (e) {}
+    }
+    revisar();
+    setInterval(revisar, 20000);
+  })();
+</script>
+{% endblock %}

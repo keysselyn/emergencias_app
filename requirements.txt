@@ -27,3 +27,5 @@ cryptography
 xhtml2pdf==0.2.15
 matplotlib
 tzdata
+# Historia clínica DEM-FOCEAS-001 (dibujo del formulario en PDF)
+reportlab

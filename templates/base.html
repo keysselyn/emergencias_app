@@ -132,6 +132,11 @@
               </a>
             </li>
             <li>
+              <a class="dropdown-item" href="{{ url_for('hc.tablero') }}">
+                <i class="bi bi-heart-pulse me-2"></i> Sala de emergencia (historias clínicas)
+              </a>
+            </li>
+            <li>
               <a class="dropdown-item" href="{{ url_for('listar') }}">
                 <i class="bi bi-journal-medical me-2"></i> Registros de emergencias
               </a>
@@ -190,6 +195,13 @@
          class="{% if request.path == '/dashboard' %}active{% endif %}">
         <i class="bi bi-graph-up fs-5"></i>
         <span>Dashboard</span>
+      </a>
+
+      <!-- Historia clínica de emergencia -->
+      <a href="{{ url_for('hc.tablero') }}"
+         class="{% if request.path.startswith('/hc') %}active{% endif %}">
+        <i class="bi bi-heart-pulse fs-5"></i>
+        <span>Sala Emerg.</span>
       </a>
 
       <!-- Guardias de emergencia -->

@@ -1,0 +1,232 @@
+{% extends "base.html" %}
+{% block title %}{{ 'Editar admisión' if hc else 'Admisión de paciente' }}{% endblock %}
+
+{% block content %}
+<style>
+  .prio-opt { display:flex; flex-direction:column; align-items:center; justify-content:center;
+    border:3px solid transparent; border-radius:14px; padding:.45rem .25rem; cursor:pointer;
+    font-weight:700; line-height:1.1; min-height:4rem; opacity:.55; }
+  .btn-check:checked + .prio-opt { opacity:1; border-color:#212529; box-shadow:0 0 0 3px rgba(0,0,0,.15); }
+  .prio-opt small { font-weight:500; font-size:.7rem; }
+</style>
+{% macro val(k) %}{{ (form.get(k) if form else None) or d.get(k, '') }}{% endmacro %}
+
+<div class="container py-2" style="max-width: 860px;">
+  <form method="POST" autocomplete="off"
+        action="{{ url_for('hc.editar_admision', hc_id=hc.id) if hc else url_for('hc.nuevo') }}">
+    {% if nxt %}<input type="hidden" name="next" value="{{ nxt }}">{% endif %}
+
+    <div class="card shadow-sm border-0 rounded-4 mb-3">
+      <div class="card-header bg-primary text-white rounded-top-4">
+        <h5 class="mb-0"><i class="bi bi-person-plus me-2"></i>
+          {{ 'Editar admisión — ' ~ hc.paciente_nombre if hc else 'Admisión — Sala de Emergencia' }}</h5>
+      </div>
+      <div class="card-body row g-3">
+        <div class="col-12 form-section-title text-uppercase">Información general</div>
+
+        <div class="col-md-4 col-6">
+          <label class="form-label fw-semibold">No. de expediente</label>
+          <input name="expediente" class="form-control" value="{{ (form.get('expediente') if form else None) or (hc.expediente if hc else '') }}"
+                 placeholder="Automático si se deja vacío">
+        </div>
+        <div class="col-md-4 col-6">
+          <label class="form-label fw-semibold">Fecha</label>
+          <input type="date" name="fecha" class="form-control" value="{{ val('fecha') }}" required>
+        </div>
+        {% if current_user.is_admin and not hc %}
+        <div class="col-md-4 col-12">
+          <label class="form-label fw-semibold">Hospital</label>
+          <select name="hospital" class="form-select">
+            {% for h in HOSPITALES %}
+              <option value="{{ h.nombre }}" {% if current_user.hospital == h.nombre %}selected{% endif %}>{{ h.nombre }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        {% endif %}
+
+        {% for k, label in [('hora_llegada','Hora de llegada'), ('hora_clasificacion','Hora de clasificación'), ('hora_fin_clasificacion','Hora fin de clasificación')] %}
+        <div class="col-md-4 col-12">
+          <label class="form-label fw-semibold">{{ label }}</label>
+          <div class="input-group">
+            <input type="time" name="{{ k }}" id="{{ k }}" class="form-control" value="{{ val(k) }}" {% if k == 'hora_llegada' %}required{% endif %}>
+            <button type="button" class="btn btn-outline-secondary" data-ahora="{{ k }}">Ahora</button>
+          </div>
+        </div>
+        {% endfor %}
+
+        <div class="col-12">
+          <label class="form-label fw-semibold">Prioridad del triaje</label>
+          {% set pr = (form.get('prioridad') if form else None) or (hc.prioridad if hc else '') %}
+          <div class="row g-2">
+            {% for n, p in PRIORIDADES.items() %}
+            <div class="col">
+              <input type="radio" class="btn-check" name="prioridad" id="prio{{ n }}" value="{{ n }}"
+                     {% if pr|string == n|string %}checked{% endif %} required>
+              <label class="prio-opt" for="prio{{ n }}" style="background: {{ p.color }}; color: {{ p.texto }}">
+                {{ p.label }}<small>{{ p.nombre }}</small>
+              </label>
+            </div>
+            {% endfor %}
+          </div>
+        </div>
+
+        <div class="col-12 form-section-title text-uppercase mt-3">Información personal</div>
+
+        <div class="col-md-4 col-12">
+          <label class="form-label fw-semibold">Cédula / Pasaporte / NUI</label>
+          <input name="documento" id="documento" class="form-control" value="{{ val('documento') }}" inputmode="numeric">
+          <div class="form-text" id="docInfo"></div>
+        </div>
+        <div class="col-md-5 col-12">
+          <label class="form-label fw-semibold">Nombre completo</label>
+          <input name="nombre" class="form-control" value="{{ val('nombre') }}" required>
+        </div>
+        <div class="col-md-3 col-12">
+          <label class="form-label fw-semibold">Apodo</label>
+          <input name="apodo" class="form-control" value="{{ val('apodo') }}">
+        </div>
+
+        <div class="col-md-3 col-6">
+          <label class="form-label fw-semibold">Sexo</label>
+          <select name="sexo" class="form-select">
+            <option value=""></option>
+            <option value="M" {% if val('sexo') == 'M' %}selected{% endif %}>Masculino</option>
+            <option value="F" {% if val('sexo') == 'F' %}selected{% endif %}>Femenino</option>
+          </select>
+        </div>
+        <div class="col-md-3 col-6">
+          <label class="form-label fw-semibold">Fecha de nacimiento</label>
+          <input type="date" name="fecha_nacimiento" id="fecha_nacimiento" class="form-control" value="{{ val('fecha_nacimiento') }}">
+        </div>
+        <div class="col-md-2 col-4">
+          <label class="form-label fw-semibold">Edad</label>
+          <input name="edad" id="edad" class="form-control" value="{{ val('edad') }}" inputmode="numeric">
+        </div>
+        <div class="col-md-2 col-4">
+          <label class="form-label fw-semibold">Peso (kg)</label>
+          <input name="peso" class="form-control" value="{{ val('peso') }}" inputmode="decimal">
+        </div>
+        <div class="col-md-2 col-4">
+          <label class="form-label fw-semibold">Talla (cm)</label>
+          <input name="talla" class="form-control" value="{{ val('talla') }}" inputmode="decimal">
+        </div>
+
+        <div class="col-md-4 col-12">
+          <label class="form-label fw-semibold">Aseguradora</label>
+          <input name="aseguradora" class="form-control" value="{{ val('aseguradora') }}" list="ars">
+          <datalist id="ars">
+            {% for a in ['SENASA','ARS Humano','ARS Universal','ARS Palic','ARS Mapfre Salud','ARS Monumental','ARS Futuro','ARS Renacer','ARS Semma','ARS CMD','ARS Reservas','Ninguna'] %}<option value="{{ a }}">{% endfor %}
+          </datalist>
+        </div>
+        <div class="col-md-4 col-6">
+          <label class="form-label fw-semibold">NSS</label>
+          <input name="nss" class="form-control" value="{{ val('nss') }}">
+        </div>
+        <div class="col-md-4 col-6">
+          <label class="form-label fw-semibold">Grupo sanguíneo</label>
+          <select name="grupo_sanguineo" class="form-select">
+            {% for g in ['', 'O+','O-','A+','A-','B+','B-','AB+','AB-'] %}
+              <option {% if val('grupo_sanguineo') == g %}selected{% endif %}>{{ g }}</option>
+            {% endfor %}
+          </select>
+        </div>
+
+        <div class="col-12">
+          <label class="form-label fw-semibold text-danger">Alérgico(a) a</label>
+          <input name="alergico" class="form-control" value="{{ val('alergico') }}" placeholder="Ej.: Niega / Penicilina">
+        </div>
+        <div class="col-md-8 col-12">
+          <label class="form-label fw-semibold">Dirección</label>
+          <input name="direccion" class="form-control" value="{{ val('direccion') }}">
+        </div>
+        <div class="col-md-4 col-6">
+          <label class="form-label fw-semibold">Teléfono</label>
+          <input name="telefono" class="form-control" value="{{ val('telefono') }}" inputmode="tel">
+        </div>
+        <div class="col-md-4 col-6">
+          <label class="form-label fw-semibold">Nacionalidad</label>
+          <input name="nacionalidad" class="form-control" value="{{ val('nacionalidad') }}" list="nac">
+          <datalist id="nac"><option value="Dominicana"><option value="Haitiana"><option value="Venezolana"></datalist>
+        </div>
+
+        <div class="col-12 form-section-title text-uppercase mt-3">Vía de llegada y acompañante</div>
+        <div class="col-12 d-flex flex-wrap gap-2">
+          {% for k, label in VIAS_LLEGADA %}
+            <input type="radio" class="btn-check" name="via_llegada" id="via_{{ k }}" value="{{ k }}" {% if val('via_llegada') == k %}checked{% endif %}>
+            <label class="btn btn-outline-primary" for="via_{{ k }}">{{ label|replace(' No.', '') }}</label>
+          {% endfor %}
+          <input name="ambulancia_no" class="form-control" style="max-width: 9rem" placeholder="Ambulancia No." value="{{ val('ambulancia_no') }}">
+        </div>
+        <div class="col-md-6 col-12">
+          <label class="form-label fw-semibold">Paramédico</label>
+          <input name="paramedico" class="form-control" value="{{ val('paramedico') }}">
+        </div>
+        <div class="col-md-6 col-12">
+          <label class="form-label fw-semibold">Acompañante</label>
+          <input name="acompanante" class="form-control" value="{{ val('acompanante') }}">
+        </div>
+        <div class="col-md-4 col-6">
+          <label class="form-label fw-semibold">Parentesco</label>
+          <input name="parentesco" class="form-control" value="{{ val('parentesco') }}">
+        </div>
+        <div class="col-md-4 col-6">
+          <label class="form-label fw-semibold">Teléfono acompañante</label>
+          <input name="acomp_telefono" class="form-control" value="{{ val('acomp_telefono') }}" inputmode="tel">
+        </div>
+        <div class="col-md-4 col-12">
+          <label class="form-label fw-semibold">Dirección acompañante</label>
+          <input name="acomp_direccion" class="form-control" value="{{ val('acomp_direccion') }}">
+        </div>
+      </div>
+    </div>
+
+    <div class="sticky-actions d-flex flex-wrap gap-2 justify-content-end rounded-3">
+      <a href="{{ url_for('hc.tablero') }}" class="btn btn-outline-secondary">Cancelar</a>
+      {% if not hc %}
+        <button name="accion" value="otro" class="btn btn-outline-primary">Guardar y registrar otro</button>
+      {% endif %}
+      <button name="accion" value="guardar" class="btn btn-primary">
+        <i class="bi bi-check2-circle me-1"></i>{{ 'Guardar cambios' if hc else 'Enviar a la cola del médico' }}
+      </button>
+    </div>
+  </form>
+</div>
+
+<script>
+  const pad = n => String(n).padStart(2, "0");
+  document.querySelectorAll("[data-ahora]").forEach(b => b.addEventListener("click", () => {
+    const d = new Date();
+    document.getElementById(b.dataset.ahora).value = pad(d.getHours()) + ":" + pad(d.getMinutes());
+  }));
+
+  // Edad automática desde la fecha de nacimiento
+  const fnac = document.getElementById("fecha_nacimiento"), edad = document.getElementById("edad");
+  fnac.addEventListener("change", () => {
+    if (!fnac.value) return;
+    const n = new Date(fnac.value + "T00:00"), h = new Date();
+    let a = h.getFullYear() - n.getFullYear();
+    if (h.getMonth() < n.getMonth() || (h.getMonth() === n.getMonth() && h.getDate() < n.getDate())) a--;
+    if (a >= 0 && a < 130) edad.value = a;
+  });
+
+  // Paciente recurrente: completa datos personales de su última visita
+  const doc = document.getElementById("documento"), info = document.getElementById("docInfo");
+  doc.addEventListener("change", async () => {
+    info.textContent = "";
+    const v = doc.value.trim();
+    if (v.length < 5) return;
+    try {
+      const r = await fetch("{{ url_for('hc.api_paciente') }}?documento=" + encodeURIComponent(v));
+      const j = await r.json();
+      if (!j.nombre) return;
+      let n = 0;
+      for (const [k, val] of Object.entries(j)) {
+        const el = document.querySelector(`[name="${k}"]`);
+        if (el && !el.value && val) { el.value = val; n++; }
+      }
+      if (j.fecha_nacimiento) fnac.dispatchEvent(new Event("change"));
+      info.innerHTML = `<i class="bi bi-check-circle text-success"></i> Paciente conocido (última visita ${j.ultima_visita}). ${n} campos completados.`;
+    } catch (e) {}
+  });
+</script>
+{% endblock %}
