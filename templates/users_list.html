@@ -77,7 +77,7 @@
                 <i class="bi bi-hospital me-1"></i> Admin de hospital
               </span>
             {% endif %}
-              <span class="badge bg-info-subtle text-dark border rounded-pill px-3">{{ ROLES.get(u.rol) or 'Sin rol' }}</span>
+              <span class="badge bg-info-subtle text-info-emphasis border border-info-subtle rounded-pill px-3">{{ ROLES.get(u.rol) or 'Sin rol' }}</span>
           </td>
           <td class="table-actions">
             <a href="{{ url_for('usuarios_editar', u_id=u.id) }}"
@@ -127,7 +127,7 @@
                   <i class="bi bi-hospital me-1"></i> Admin de hospital
                 </span>
               {% endif %}
-              <span class="badge bg-info-subtle text-dark border rounded-pill px-3">{{ ROLES.get(u.rol) or 'Sin rol' }}</span>
+              <span class="badge bg-info-subtle text-info-emphasis border border-info-subtle rounded-pill px-3">{{ ROLES.get(u.rol) or 'Sin rol' }}</span>
             </div>
           </div>
         </div>

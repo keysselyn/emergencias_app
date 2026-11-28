@@ -7,13 +7,18 @@
   --muted: #6b7280;
   --radius: 16px;
 }
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #0b1220;
-    --card: #121a2b;
-    --text: #eef2ff;
-    --muted: #9aa3b2;
-  }
+/* Modo oscuro: lo activa base.html según el tema del sistema (data-bs-theme="dark"),
+   el mismo interruptor que usa Bootstrap, para que todo cambie a la vez. */
+[data-bs-theme="dark"] {
+  --bg: #0f1724;
+  --card: #172234;
+  --text: #e6ecf5;
+  --muted: #a3afc2;
+  --bs-body-bg: #0f1724;
+  --bs-body-color: #e6ecf5;
+  --bs-secondary-color: #a3afc2;
+  --bs-tertiary-bg: #1c2940;
+  --bs-border-color: #2c3b55;
 }
 html, body {
   background: var(--bg);
@@ -443,3 +448,52 @@ html, body {
 }
 
 
+
+/* ===================================================================
+   MODO OSCURO — ajustes de colores fijos (sistema con tema oscuro)
+   =================================================================== */
+[data-bs-theme="dark"] body { background: var(--bg); color: var(--text); }
+[data-bs-theme="dark"] .text-muted { color: var(--muted) !important; }
+[data-bs-theme="dark"] .card { background: var(--card); color: var(--text); box-shadow: 0 6px 24px rgba(0, 0, 0, .35); }
+[data-bs-theme="dark"] .list-group-item { background: var(--card); color: var(--text); border-color: var(--bs-border-color); }
+[data-bs-theme="dark"] .bottom-nav { border-top-color: rgba(255, 255, 255, .08); box-shadow: 0 -4px 16px rgba(0, 0, 0, .4); }
+[data-bs-theme="dark"] .bottom-nav > a.active,
+[data-bs-theme="dark"] .bottom-nav > .dropup > a.active { color: #7db4ff; background: rgba(77, 148, 255, .16); }
+[data-bs-theme="dark"] .sticky-actions { border-top-color: rgba(255, 255, 255, .1); }
+[data-bs-theme="dark"] .kpi-chip { background: var(--card); box-shadow: 0 2px 10px rgba(0, 0, 0, .35); }
+
+/* Fondos blancos/claros fijos de Bootstrap → superficie oscura (salvo .keep-light, p. ej. logos) */
+[data-bs-theme="dark"] .bg-white:not(.keep-light),
+[data-bs-theme="dark"] .bg-light:not(.keep-light) { background-color: var(--bs-tertiary-bg) !important; color: var(--text); }
+[data-bs-theme="dark"] .keep-light { color: #1d2b3a; }
+
+/* Tablas cebra */
+[data-bs-theme="dark"] .table-zebra tbody tr { background: var(--card); }
+[data-bs-theme="dark"] .table-zebra tbody tr:nth-child(odd) td { background: var(--card) !important; color: var(--text); }
+[data-bs-theme="dark"] .table-zebra tbody tr:nth-child(even) td { background: #1c2a40 !important; color: var(--text); }
+[data-bs-theme="dark"] .table-zebra tbody tr:hover td { background: #243552 !important; }
+[data-bs-theme="dark"] .mobile-list .mcard { background: var(--card); box-shadow: 0 6px 24px rgba(0, 0, 0, .35); }
+
+/* Historia clínica: campos autocompletados, IA y sistemas por describir */
+[data-bs-theme="dark"] textarea.is-auto,
+[data-bs-theme="dark"] input.is-auto { background: #3a3215; color: #f5ecc8; }
+[data-bs-theme="dark"] textarea.is-ia { background: #2a2346; color: #ece6ff; }
+[data-bs-theme="dark"] textarea.needs-exam { background: #3a2512; border-color: #ff9a3c; color: #fde6cf; }
+[data-bs-theme="dark"] .needs-note { color: #ffb366; }
+[data-bs-theme="dark"] .ia-hint { color: #c4b5ff; }
+[data-bs-theme="dark"] .ia-box { background: #221d38; border-color: #4a3f80; color: var(--text); }
+[data-bs-theme="dark"] .ia-box .list-group-item { background: transparent; }
+[data-bs-theme="dark"] .hc-card,
+[data-bs-theme="dark"] .pac-head { background: var(--card); }
+
+/* Muestra de color "autocompletado" en la ayuda */
+.muestra-auto { background: #fff8db; color: #5c4a00; border-radius: 4px; }
+[data-bs-theme="dark"] .muestra-auto { background: #3a3215; color: #f5ecc8; }
+
+/* Inicio de sesión */
+[data-bs-theme="dark"] .login-card { background: var(--card); border-color: rgba(255, 255, 255, .08); box-shadow: 0 8px 28px rgba(0, 0, 0, .45); }
+[data-bs-theme="dark"] .login-icon { background: #1d3550; color: #7db4ff; }
+[data-bs-theme="dark"] .login-title { color: #9cc8ff; }
+[data-bs-theme="dark"] .login-subtitle { color: var(--muted); }
+[data-bs-theme="dark"] .login-card .input-group-text { background-color: var(--bs-tertiary-bg); color: var(--muted); border-color: var(--bs-border-color); }
+[data-bs-theme="dark"] .login-footer-text { color: var(--muted); }

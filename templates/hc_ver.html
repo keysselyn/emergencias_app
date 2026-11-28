@@ -88,7 +88,7 @@
         {% for k, label, _n in EXAMEN_FISICO %}
           {% if d.get(k) %}
           <dt class="col-sm-4 text-muted fw-normal">{{ label }}</dt>
-          <dd class="col-sm-8">{{ d.get(k) }}{% if k in auto %} <span class="badge bg-warning-subtle text-dark border">normal</span>{% endif %}</dd>
+          <dd class="col-sm-8">{{ d.get(k) }}{% if k in auto %} <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle">normal</span>{% endif %}</dd>
           {% endif %}
         {% endfor %}
       </dl>
@@ -129,7 +129,7 @@
         {% if c.resuelto_at %}
           <span class="badge bg-success-subtle text-success border ms-1">Atendido por {{ c.resuelto_por }} el {{ c.resuelto_at.strftime('%d/%m/%Y') }}</span>
         {% else %}
-          <span class="badge bg-warning-subtle text-dark border ms-1">Pendiente</span>
+          <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle ms-1">Pendiente</span>
         {% endif %}
       </div>
       <div>{{ c.texto }}</div>

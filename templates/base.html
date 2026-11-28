@@ -1,8 +1,22 @@
 <!doctype html>
-<html lang="es" data-bs-theme="auto">
+<html lang="es" data-bs-theme="light">
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="light dark">
+    <script>
+      /* Sigue el tema claro/oscuro del sistema (Windows, Android, iOS) y cambia en vivo.
+         Bootstrap no entiende data-bs-theme="auto", así que lo resolvemos aquí antes de pintar. */
+      (function () {
+        var m = window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null;
+        function aplicar() {
+          document.documentElement.setAttribute("data-bs-theme", m && m.matches ? "dark" : "light");
+        }
+        aplicar();
+        if (m && m.addEventListener) m.addEventListener("change", aplicar);
+        else if (m && m.addListener) m.addListener(aplicar);
+      })();
+    </script>
 
     <title>{% block title %}Emergencias SRS - V{% endblock %}</title>
 
