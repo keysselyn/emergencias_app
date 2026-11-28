@@ -102,6 +102,11 @@ class Hospital(db.Model):
     # Logo de la Regional de Salud (encabezado de formularios SNS)
     logo_regional_filename = db.Column(db.String(255), nullable=True)
 
+    # Horario de la guardia: inicia a esta hora y dura N horas
+    # (vacío = 8:00 a. m. y 24 h, de 8 a 8 del día siguiente)
+    guardia_hora_inicio = db.Column(db.Integer, nullable=True)
+    guardia_duracion_horas = db.Column(db.Integer, nullable=True)
+
     __table_args__ = {
         "mysql_engine": "InnoDB",
         "mysql_charset": "utf8mb4",
@@ -475,6 +480,8 @@ class HistoriaClinica(db.Model):
     medico_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=True, index=True)
     medico = db.relationship("User", foreign_keys=[medico_id])
     atencion_at = db.Column(db.DateTime, nullable=True)
+    # Guardia (día de inicio del turno) del médico que atiende la historia
+    turno_fecha = db.Column(db.Date, nullable=True, index=True)
     updated_at = db.Column(db.DateTime, nullable=True)
 
     # Firma electrónica (registro para auditoría)

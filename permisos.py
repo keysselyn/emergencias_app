@@ -25,7 +25,7 @@ Los administradores sin rol pueden registrar admisiones y ver historias.
 from __future__ import annotations
 
 import os
-from datetime import timedelta
+from datetime import datetime, time, timedelta
 
 from models import GuardiaCalendarioMensual, GuardiaSustitucion, now_local_naive
 
@@ -142,23 +142,104 @@ def modulos_total(u) -> bool:
     return rol(u) == "gerente_emergencias" or _es_admin(u)
 
 
+def puede_editar_guardia(u, guardia) -> bool:
+    """Médico: sólo las guardias que él registró. Gerente y admin: todas."""
+    if modulos_total(u):
+        return True
+    return modulos_crear(u) and guardia.created_by_id == u.id
+
+
 # ----------------------------------------------------------------------
 #   Turno de guardia
+#
+#   Cada hospital configura la hora de inicio y la duración del turno
+#   (por defecto 8:00 a. m. y 24 h: de 8 a 8 del día siguiente). El médico
+#   de turno es el del calendario para la guardia que está vigente, o quien
+#   se declaró sustituto de esa guardia.
 # ----------------------------------------------------------------------
-def dia_de_guardia(ahora=None):
+DURACION_POR_DEFECTO = 24
+
+
+def _cache():
+    """Memoria por solicitud (evita repetir consultas en la misma pantalla)."""
+    try:
+        from flask import g, has_request_context
+        if has_request_context():
+            if not hasattr(g, "_turnos_cache"):
+                g._turnos_cache = {}
+            return g._turnos_cache
+    except Exception:
+        pass
+    return {}
+
+
+def horario(hospital: str | None) -> tuple[int, int]:
+    """(hora de inicio 0-23, duración en horas) del turno de ese hospital."""
+    c = _cache()
+    if ("horario", hospital) in c:
+        return c[("horario", hospital)]
+    inicio, duracion = HORA_CAMBIO_GUARDIA, DURACION_POR_DEFECTO
+    if hospital:
+        from models import Hospital
+        h = Hospital.query.filter_by(nombre=hospital).first()
+        if h is not None:
+            if h.guardia_hora_inicio is not None:
+                inicio = int(h.guardia_hora_inicio)
+            if h.guardia_duracion_horas:
+                duracion = int(h.guardia_duracion_horas)
+    c[("horario", hospital)] = (inicio, duracion)
+    return inicio, duracion
+
+
+def horario_texto(hospital: str | None) -> str:
+    inicio, duracion = horario(hospital)
+    fin = (inicio + duracion) % 24
+
+    def h12(x):
+        return f"{(x % 12) or 12}:00 {'a. m.' if x < 12 else 'p. m.'}"
+
+    dias = (inicio + duracion) // 24
+    dia = "" if dias == 0 else (" del día siguiente" if dias == 1 else f" ({dias} días después)")
+    return f"{h12(inicio)} a {h12(fin)}{dia} · {duracion} h"
+
+
+def _inicio_turno(dia, inicio):
+    return datetime.combine(dia, time(hour=inicio))
+
+
+def dia_de_guardia(ahora=None, hospital: str | None = None):
+    """Día de la guardia que empezó más recientemente (antes de la hora de
+    inicio, es la del día anterior)."""
     ahora = ahora or now_local_naive()
+    inicio, _ = horario(hospital)
     d = ahora.date()
-    return d - timedelta(days=1) if ahora.hour < HORA_CAMBIO_GUARDIA else d
+    return d - timedelta(days=1) if ahora.hour < inicio else d
+
+
+def guardias_vigentes(hospital: str | None, ahora=None) -> list:
+    """Días de guardia cuyo turno cubre este momento (más de uno si dura >24 h)."""
+    ahora = ahora or now_local_naive()
+    inicio, duracion = horario(hospital)
+    dias = []
+    for k in range(0, duracion // 24 + 2):
+        d = ahora.date() - timedelta(days=k)
+        ini = _inicio_turno(d, inicio)
+        if ini <= ahora < ini + timedelta(hours=duracion):
+            dias.append(d)
+    return dias
 
 
 def medicos_de_calendario(hospital: str, dia) -> list:
     """Médicos programados en el calendario de guardias para ese día."""
     if not hospital:
         return []
-    filas = GuardiaCalendarioMensual.query.filter_by(
-        hospital=hospital, anio=dia.year, mes=dia.month
-    ).all()
-    return [f.medico for f in filas if dia.day in f.dias_list and f.medico]
+    c = _cache()
+    clave = ("cal", hospital, dia.year, dia.month)
+    if clave not in c:
+        c[clave] = GuardiaCalendarioMensual.query.filter_by(
+            hospital=hospital, anio=dia.year, mes=dia.month
+        ).all()
+    return [f.medico for f in c[clave] if dia.day in f.dias_list and f.medico]
 
 
 def sustituciones_del_dia(hospital: str, dia) -> list:
@@ -171,23 +252,58 @@ def sustituciones_del_dia(hospital: str, dia) -> list:
     )
 
 
-def en_turno(u, hospital: str | None = None, ahora=None) -> bool:
+def guardia_actual_de(u, hospital: str | None = None, ahora=None):
+    """Día de la guardia en la que este médico está de turno ahora, o None."""
     if not es_medico(u):
-        return False
+        return None
     hospital = hospital or u.hospital
-    dia = dia_de_guardia(ahora)
-    if any(m.id == u.id for m in medicos_de_calendario(hospital, dia)):
-        return True
-    return any(s.medico_id == u.id for s in sustituciones_del_dia(hospital, dia))
+    ahora = ahora or now_local_naive()
+    for d in guardias_vigentes(hospital, ahora):
+        if any(m.id == u.id for m in medicos_de_calendario(hospital, d)):
+            return d
+    # Sustituto: cubre la guardia que declaró, desde su inicio hasta el
+    # inicio de la siguiente (o hasta su fin si dura más de 24 h).
+    inicio, duracion = horario(hospital)
+    d = dia_de_guardia(ahora, hospital)
+    for dia in {d, *guardias_vigentes(hospital, ahora)}:
+        ini = _inicio_turno(dia, inicio)
+        if ini <= ahora < ini + timedelta(hours=max(duracion, 24)):
+            if any(s.medico_id == u.id for s in sustituciones_del_dia(hospital, dia)):
+                return dia
+    return None
+
+
+def en_turno(u, hospital: str | None = None, ahora=None) -> bool:
+    return guardia_actual_de(u, hospital, ahora) is not None
 
 
 def puede_llenar(u, hc) -> bool:
-    """Puede escribir la parte médica de la historia."""
+    """Puede escribir la parte médica de la historia.
+
+    La historia queda ligada al médico de turno que la tomó: otro médico sólo
+    puede continuarla cuando el titular ya no está de turno (cambio de guardia).
+    """
     if not es_medico(u) or hc.estado == "firmada":
         return False
     if hc.estado == "correccion" and hc.medico_id == u.id:
         return True  # el médico que la firmó corrige aunque no esté de turno
+    if hc.estado == "atencion" and hc.medico_id:
+        if hc.medico_id == u.id:
+            return True  # el titular la termina aunque haya acabado su turno
+        titular = hc.medico
+        if titular is not None and en_turno(titular, hc.hospital):
+            return False
     return en_turno(u, hc.hospital)
+
+
+def es_traspaso(u, hc) -> bool:
+    """El médico toma una historia en atención que era de otro (cambio de guardia)."""
+    return hc.estado == "atencion" and bool(hc.medico_id) and hc.medico_id != u.id
+
+
+def puede_eliminar_historia(u) -> bool:
+    """Gerente de emergencias y administradores (útil para demostraciones)."""
+    return modulos_total(u)
 
 
 def puede_firmar(u, hc) -> bool:

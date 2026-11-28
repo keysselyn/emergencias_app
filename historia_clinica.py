@@ -449,7 +449,7 @@ def tablero():
         firmadas = q_firm.order_by(HistoriaClinica.firmado_at.desc()).limit(50).all()
 
     hospital_turno = current_user.hospital
-    dia = P.dia_de_guardia()
+    dia = P.dia_de_guardia(None, hospital_turno)
     return render_template(
         "hc_tablero.html",
         en_espera=en_espera,
@@ -472,6 +472,7 @@ def tablero():
         dia_guardia=dia,
         medicos_turno=P.medicos_de_calendario(hospital_turno, dia),
         sustituciones=P.sustituciones_del_dia(hospital_turno, dia),
+        horario_guardia=P.horario_texto(hospital_turno),
     )
 
 
@@ -483,7 +484,7 @@ def sustituir():
         return _denegar("Sólo los médicos pueden cubrir guardias.")
     if not current_user.hospital:
         return _denegar("Su usuario no tiene hospital asignado.")
-    dia = P.dia_de_guardia()
+    dia = P.dia_de_guardia(None, current_user.hospital)
     if P.en_turno(current_user):
         flash("Usted ya está de turno hoy.", "info")
         return redirect(url_for("hc.tablero"))
@@ -594,7 +595,14 @@ def atender(hc_id):
     """Pantalla del médico de turno (o del médico que corrige su historia)."""
     hc = _get_hc_or_404(hc_id)
     if not P.puede_llenar(current_user, hc):
-        if P.es_medico(current_user) and hc.estado != "firmada":
+        if P.es_medico(current_user) and hc.estado == "atencion" and hc.medico_id \
+                and hc.medico_id != current_user.id and P.en_turno(current_user, hc.hospital):
+            flash(
+                f"Este paciente lo atiende {_nombre_usuario(hc.medico)}, que sigue de turno. "
+                "La historia queda a su nombre.",
+                "warning",
+            )
+        elif P.es_medico(current_user) and hc.estado != "firmada":
             flash(
                 "Sólo el médico de turno puede llenar la historia. Si usted cubre la "
                 "guardia, regístrelo en «Cubro la guardia de hoy».",
@@ -611,13 +619,13 @@ def atender(hc_id):
             hc.estado = "atencion"
             hc.atencion_at = now_local_naive()
             hc.medico_id = current_user.id
-            _audit(hc, "inicio_atencion")
+            hc.turno_fecha = P.guardia_actual_de(current_user, hc.hospital)
+            _audit(hc, "inicio_atencion", _texto_guardia(hc.turno_fecha))
             db.session.commit()
-        elif hc.medico_id and hc.medico_id != current_user.id and hc.estado == "atencion":
-            flash(
-                f"Este paciente lo estaba atendiendo {_nombre_usuario(hc.medico)}.",
-                "warning",
-            )
+        elif P.es_traspaso(current_user, hc):
+            _traspasar(hc)
+            db.session.commit()
+            flash("Usted tomó este paciente en el cambio de guardia; queda a su nombre.", "info")
         d = _datos(hc)
         return render_template(
             "hc_medico.html", hc=hc, d=d, gcs_total=_gcs_total(d),
@@ -632,8 +640,12 @@ def atender(hc_id):
     if hc.estado == "espera":
         hc.estado = "atencion"
         hc.atencion_at = now_local_naive()
-    if not hc.medico_id or hc.estado == "atencion":
+    if P.es_traspaso(current_user, hc):
+        _traspasar(hc)
+    if not hc.medico_id:
         hc.medico_id = current_user.id
+    if hc.turno_fecha is None and hc.medico_id == current_user.id:
+        hc.turno_fecha = P.guardia_actual_de(current_user, hc.hospital)
     hc.updated_at = now_local_naive()
     d = _datos(hc)
     _audit(
@@ -648,6 +660,41 @@ def atender(hc_id):
         return redirect(url_for("hc.ver", hc_id=hc.id, firmar=1))
     flash("Historia guardada.", "success")
     return redirect(url_for("hc.atender", hc_id=hc.id))
+
+
+def _texto_guardia(dia) -> str:
+    return f"Guardia del {dia:%d/%m/%Y}" if dia else ""
+
+
+def _traspasar(hc: HistoriaClinica) -> None:
+    """Cambio de guardia: la historia en atención pasa al médico de turno actual."""
+    anterior = _nombre_usuario(hc.medico) if hc.medico else "—"
+    hc.medico_id = current_user.id
+    hc.turno_fecha = P.guardia_actual_de(current_user, hc.hospital)
+    _audit(hc, "traspaso_guardia",
+           f"De {anterior} a {_nombre_usuario(current_user)}. {_texto_guardia(hc.turno_fecha)}")
+
+
+@bp.route("/<int:hc_id>/eliminar", methods=["POST"])
+@login_required
+def eliminar(hc_id):
+    """Elimina una historia y todo su historial (gerente o administrador; para demostraciones)."""
+    hc = _get_hc_or_404(hc_id)
+    if not P.puede_eliminar_historia(current_user):
+        return _denegar("Sólo el gerente de emergencias o un administrador puede eliminar historias.",
+                        url_for("hc.ver", hc_id=hc.id))
+    if (request.form.get("confirmar") or "").strip().upper() != "ELIMINAR":
+        return _denegar("Para eliminar, escriba ELIMINAR en el cuadro de confirmación.",
+                        url_for("hc.ver", hc_id=hc.id))
+    resumen = f"historia {hc.id} · exp. {hc.expediente} · {hc.paciente_nombre} · estado {hc.estado}"
+    for modelo in (HistoriaClinicaAudit, HistoriaClinicaVersion, HistoriaClinicaComentario):
+        modelo.query.filter_by(historia_id=hc.id).delete(synchronize_session=False)
+    db.session.delete(hc)
+    db.session.commit()
+    current_app.logger.warning("Historia clínica ELIMINADA por %s (usuario %s): %s",
+                               _nombre_usuario(current_user), current_user.id, resumen)
+    flash(f"Historia de {resumen.split(' · ')[2]} eliminada con todo su historial.", "success")
+    return redirect(url_for("hc.tablero"))
 
 
 @bp.route("/<int:hc_id>/ia", methods=["POST"])
@@ -721,6 +768,8 @@ def ver(hc_id):
         p_firmar=P.puede_firmar(current_user, hc),
         p_comentar=P.puede_comentar(current_user),
         p_admision=P.puede_admision(current_user),
+        p_eliminar=P.puede_eliminar_historia(current_user),
+        texto_guardia=_texto_guardia(hc.turno_fecha),
         abrir_firma=request.args.get("firmar") == "1",
         nombre_usuario=_nombre_usuario,
         **_ctx_catalogos(),

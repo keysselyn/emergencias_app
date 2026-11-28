@@ -28,12 +28,12 @@
   {% if en_turno %}
     <div class="alert alert-success py-2 small d-flex align-items-center gap-2">
       <i class="bi bi-shield-check fs-5"></i>
-      <div>Usted está de turno en la guardia del {{ dia_guardia.strftime('%d/%m/%Y') }}. Puede llenar y firmar historias.</div>
+      <div>Usted está de turno en la guardia del {{ dia_guardia.strftime('%d/%m/%Y') }} ({{ horario_guardia }}). Puede llenar y firmar historias.</div>
     </div>
   {% else %}
     <div class="alert alert-warning">
       <div class="fw-semibold mb-1"><i class="bi bi-calendar-x me-1"></i>
-        Usted no aparece de turno en la guardia del {{ dia_guardia.strftime('%d/%m/%Y') }}.</div>
+        Usted no aparece de turno en la guardia del {{ dia_guardia.strftime('%d/%m/%Y') }} ({{ horario_guardia }}).</div>
       <div class="small mb-2">
         De turno según el calendario:
         {% for m in medicos_turno %}<strong>{{ nombre_usuario(m) }}</strong>{% if not loop.last %}, {% endif %}{% else %}<em>nadie programado</em>{% endfor %}.

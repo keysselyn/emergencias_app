@@ -256,6 +256,9 @@ def inject_permisos_modulos():
         mod_crear=P.modulos_crear(current_user),
         mod_total=P.modulos_total(current_user),
         solo_sala=P.solo_sala(current_user),
+        puede_editar_guardia=lambda g: P.puede_editar_guardia(current_user, g),
+        horario_turno=P.horario,
+        horario_turno_texto=P.horario_texto,
     )
 
 
@@ -2073,6 +2076,11 @@ def guardias_editar(g_id):
         flash("No puedes editar guardias de otros hospitales.", "danger")
         return redirect(url_for("guardias_list"))
 
+    # El médico sólo edita las guardias que él registró; gerente y admin, todas.
+    if not P.puede_editar_guardia(current_user, g):
+        flash("Sólo puede editar las guardias que usted registró.", "danger")
+        return redirect(url_for("guardias_list"))
+
     if request.method == "POST":
         try:
             fecha_str = request.form.get("fecha")
@@ -2736,6 +2744,33 @@ def guardias_calendario():
         anio=anio,
         mes=mes,
     )
+
+
+@app.route("/guardias/configurar-turno", methods=["POST"])
+@login_required
+@TOTAL_MODULOS
+def guardias_configurar_turno():
+    """Hora de inicio y duración del turno de guardia del hospital."""
+    nombre = current_user.hospital
+    if current_user.is_admin and request.form.get("hospital"):
+        nombre = request.form.get("hospital")
+    h = Hospital.query.filter_by(nombre=nombre).first()
+    if not h:
+        flash("Su usuario no tiene un hospital válido asignado.", "danger")
+        return redirect(url_for("guardias_calendario"))
+    try:
+        inicio = int(request.form.get("hora_inicio", ""))
+        duracion = int(request.form.get("duracion", ""))
+    except ValueError:
+        inicio = duracion = -1
+    if not (0 <= inicio <= 23) or not (1 <= duracion <= 48):
+        flash("Hora de inicio entre 0 y 23, y duración entre 1 y 48 horas.", "danger")
+        return redirect(url_for("guardias_calendario"))
+    h.guardia_hora_inicio = inicio
+    h.guardia_duracion_horas = duracion
+    db.session.commit()
+    flash(f"Horario de guardia actualizado: {P.horario_texto(h.nombre)}.", "success")
+    return redirect(url_for("guardias_calendario"))
 
 
 @app.route("/guardias/calendario/guardar-dia", methods=["POST"])

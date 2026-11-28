@@ -54,6 +54,7 @@
       <h6 class="text-uppercase small text-muted">Información general y personal</h6>
       <dl class="row small mb-0">
         {{ fila('Expediente', hc.expediente) }}
+        {{ fila('Médico de turno', [nombre_usuario(hc.medico) if hc.medico else '', texto_guardia]|select|join(' · ')) }}
         {{ fila('Fecha', fmt_fecha(d.get('fecha'))) }}
         {{ fila('Llegada / clasificación', [d.get('hora_llegada'), d.get('hora_clasificacion'), d.get('hora_fin_clasificacion')]|select|join(' · ')) }}
         {{ fila('Sexo / edad', [{'M':'Masculino','F':'Femenino'}.get(d.get('sexo'), ''), (d.get('edad') ~ ' años') if d.get('edad') else '']|select|join(' · ')) }}
@@ -173,6 +174,22 @@
       </li>
     {% endfor %}
   </ul>
+</div></div>
+{% endif %}
+
+{% if p_eliminar %}
+<div class="card border border-danger-subtle shadow-sm rounded-4 mb-3"><div class="card-body">
+  <h6 class="text-uppercase small text-danger">Eliminar esta historia</h6>
+  <p class="small text-muted mb-2">
+    Borra la historia con sus versiones, comentarios y bitácora. No se puede deshacer.
+    Úselo sólo para registros de prueba o demostración.
+  </p>
+  <form method="post" action="{{ url_for('hc.eliminar', hc_id=hc.id) }}" class="d-flex flex-wrap gap-2 align-items-center"
+        onsubmit="return confirm('¿Eliminar definitivamente esta historia? No se puede deshacer.');">
+    <input type="text" name="confirmar" class="form-control form-control-sm" style="max-width: 14rem"
+           placeholder="Escriba ELIMINAR" autocomplete="off" required>
+    <button class="btn btn-sm btn-outline-danger"><i class="bi bi-trash me-1"></i>Eliminar historia</button>
+  </form>
 </div></div>
 {% endif %}
 
