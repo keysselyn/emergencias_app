@@ -124,11 +124,13 @@
                 <i class="bi bi-heart-pulse me-2"></i> Sala de emergencia (historias clínicas)
               </a>
             </li>
+            {% if not solo_sala %}
             <li>
               <a class="dropdown-item" href="{{ url_for('listar') }}">
                 <i class="bi bi-journal-medical me-2"></i> Registros de emergencias
               </a>
             </li>
+            {% endif %}
 
             <li><hr class="dropdown-divider"></li>
 
@@ -178,12 +180,14 @@
     <!-- Bottom Nav -->
     {% if current_user.is_authenticated %}
     <nav class="bottom-nav">
+      {% if not solo_sala %}
       <!-- Inicio -->
       <a href="/"
          class="{% if request.path == '/dashboard' %}active{% endif %}">
         <i class="bi bi-graph-up fs-5"></i>
         <span>Dashboard</span>
       </a>
+      {% endif %}
 
       <!-- Historia clínica de emergencia -->
       <a href="{{ url_for('hc.tablero') }}"
@@ -209,7 +213,8 @@
       {% endif %}
 
       
-{% if current_user.is_admin or current_user.is_hospital_admin %}
+{% if solo_sala %}
+{% elif current_user.is_admin or current_user.is_hospital_admin %}
   <a href="{{ url_for('listar') }}"
      class="{% if request.path.startswith('/listar') %}active{% endif %}">
     <i class="bi bi-hospital fs-5"></i>

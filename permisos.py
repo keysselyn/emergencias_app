@@ -105,12 +105,29 @@ def ve_firmadas(u) -> bool:
 #   |---------------------------------------|-----|--------------|---------------------|
 #   | Médico                                | Sí  | Sí           | No                  |
 #   | Gerente de emergencias                | Sí  | Sí           | Sí (control total)  |
-#   | Director, auditoría, facturación      | Sí  | No           | No                  |
-#   | Enfermera / sin rol                   | No  | No           | No                  |
+#   | Director, auditoría                   | Sí  | No           | No                  |
+#   | Facturación, enfermera, sin rol       | No  | No           | No                  |
 #   | Administrador general o de hospital   | Sí  | Sí           | Sí                  |
 # ----------------------------------------------------------------------
-MODULOS_VER = {"medico", "gerente_emergencias", "director", "auditoria"} | FACTURACION
+MODULOS_VER = {"medico", "gerente_emergencias", "director", "auditoria"}
 MODULOS_CREAR = {"medico", "gerente_emergencias"}
+
+
+# ----------------------------------------------------------------------
+#   Facturación: SÓLO la Sala de Emergencia (ni dashboard, ni registro
+#   diario, ni guardias, ni internamientos). Aplicado en app.before_request.
+# ----------------------------------------------------------------------
+SOLO_SALA = FACTURACION
+ENDPOINTS_SOLO_SALA = {"perfil", "logout", "login", "static", "manifest", "sw", "offline", "healthz"}
+
+
+def solo_sala(u) -> bool:
+    return rol(u) in SOLO_SALA and not _es_admin(u)
+
+
+def endpoint_permitido_solo_sala(endpoint: str | None) -> bool:
+    endpoint = endpoint or ""
+    return endpoint.startswith("hc.") or endpoint in ENDPOINTS_SOLO_SALA
 
 
 def modulos_ver(u) -> bool:

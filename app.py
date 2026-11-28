@@ -250,12 +250,25 @@ TOTAL_MODULOS = requiere(
 @app.context_processor
 def inject_permisos_modulos():
     if not current_user.is_authenticated:
-        return dict(mod_ver=False, mod_crear=False, mod_total=False)
+        return dict(mod_ver=False, mod_crear=False, mod_total=False, solo_sala=False)
     return dict(
         mod_ver=P.modulos_ver(current_user),
         mod_crear=P.modulos_crear(current_user),
         mod_total=P.modulos_total(current_user),
+        solo_sala=P.solo_sala(current_user),
     )
+
+
+@app.before_request
+def limitar_facturacion_a_sala():
+    """Facturación sólo entra a la Sala de Emergencia (y a su perfil)."""
+    if not current_user.is_authenticated or not P.solo_sala(current_user):
+        return None
+    if P.endpoint_permitido_solo_sala(request.endpoint):
+        return None
+    if request.endpoint not in ("index", "dashboard"):
+        flash("Su rol solo tiene acceso a la Sala de Emergencia.", "warning")
+    return redirect(url_for("hc.tablero"))
 
 
 # ==============================
