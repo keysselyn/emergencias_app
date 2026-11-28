@@ -1,0 +1,109 @@
+/* Dirección: el azul petróleo del formulario SNS DEM-FOCEAS-001 como tinta principal,
+   el celeste del logo del hospital como acento, fondos papel claro. Capturas reales enmarcadas. */
+:root {
+  --ink: #0E2F3C;
+  --teal: #005476;
+  --sky: #1FA3D9;
+  --paper: #F4F8F9;
+  --mist: #E2EDF0;
+  --text: #1D3B47;
+  --soft: #4E6873;
+  --white: #FBFDFD;
+  --line: #C6D7DD;
+  --amber: #B86E00;
+  --head: 'Space Grotesk', Arial, sans-serif;
+  --body: 'Public Sans', Arial, sans-serif;
+}
+
+body { font-family: var(--body); color: var(--text); }
+
+section {
+  counter-increment: page;
+  padding: 128px 128px 160px;
+  background: var(--paper);
+  font-family: var(--body);
+  color: var(--text);
+  display: flex;
+  flex-direction: column;
+}
+section.alt { background: var(--mist); }
+
+/* ---------- Tipografía ---------- */
+.eyebrow { font-size: 28px; font-weight: 700; letter-spacing: 2px; text-transform: uppercase; color: var(--teal); margin: 0 0 12px; }
+h2 { font-family: var(--head); font-size: 56px; font-weight: 700; line-height: 1.08; color: var(--ink); margin: 0; }
+h3 { font-family: var(--head); font-size: 36px; font-weight: 700; color: var(--ink); margin: 0 0 12px; }
+.lead { font-size: 32px; line-height: 1.45; color: var(--soft); margin: 20px 0 0; }
+.puntos { margin: 0; padding-left: 36px; font-size: 30px; line-height: 1.4; color: var(--text); }
+.puntos li { margin: 0 0 18px; }
+.nota { font-size: 26px; line-height: 1.4; color: var(--soft); margin: 16px 0 0; }
+
+/* ---------- Pie ---------- */
+.pie { position: absolute; left: 128px; bottom: 64px; width: 1400px; font-size: 24px; color: var(--soft); margin: 0; }
+.num { position: absolute; right: 128px; bottom: 64px; width: 80px; font-size: 24px; color: var(--teal); font-weight: 700; text-align: right; }
+.num::after { content: counter(page); }
+
+/* ---------- Composición texto + captura ---------- */
+.split { display: grid; grid-template-columns: 600px 1fr; gap: 64px; align-items: start; margin-top: 44px; flex: 1; }
+.split.ancho { grid-template-columns: 520px 1fr; }
+.split.angosto { grid-template-columns: 1fr 620px; }
+.col { display: flex; flex-direction: column; min-width: 0; }
+.shot { width: 100%; height: 580px; object-fit: contain; background: var(--white); border: 2px solid var(--line); border-radius: 18px; box-shadow: 0 18px 40px rgba(14, 47, 60, 0.14); }
+.shot.bajo { height: 520px; }
+.pareja { display: grid; grid-template-columns: 1fr 1fr; gap: 48px; margin-top: 44px; }
+.pareja .shot { height: 470px; }
+.rotulo { font-size: 26px; font-weight: 600; color: var(--teal); margin: 0 0 12px; }
+
+/* ---------- Recuadros ---------- */
+.caja { background: var(--white); border: 2px solid var(--line); border-radius: 18px; padding: 32px 36px; }
+.caja.tinta { background: var(--ink); border-color: var(--ink); }
+.caja.tinta h3 { color: var(--white); }
+.caja.tinta p, .caja.tinta li { color: #CFE3EA; }
+.chip { display: inline-block; font-size: 24px; font-weight: 700; padding: 6px 16px; border-radius: 999px; background: var(--mist); color: var(--teal); margin: 0 0 16px; align-self: flex-start; }
+
+/* ---------- Portada ---------- */
+section.portada { background: var(--ink); padding: 128px; justify-content: space-between; }
+.portada .logos { display: flex; align-items: center; gap: 56px; }
+.portada .logo-h { width: 360px; height: 122px; object-fit: contain; background: var(--white); border-radius: 18px; padding: 18px 28px; }
+.portada .logo-r { width: 150px; height: 150px; object-fit: contain; }
+.portada h1 { font-family: var(--head); font-size: 112px; font-weight: 700; line-height: 1.02; color: var(--white); margin: 0; max-width: 1500px; }
+.portada .sub { font-size: 40px; line-height: 1.35; color: #BFE3F2; margin: 28px 0 0; max-width: 1400px; }
+.portada .meta { font-size: 28px; color: #9FC3D0; margin: 0; }
+.portada .acento { width: 160px; height: 10px; background: var(--sky); border-radius: 6px; margin: 0 0 40px; }
+
+/* ---------- Flujo ---------- */
+.fila { display: flex; align-items: stretch; gap: 0; margin-top: 40px; }
+.paso { flex: 1; background: var(--white); border: 2px solid var(--line); border-radius: 18px; padding: 20px 22px; display: flex; flex-direction: column; }
+.paso .n { font-family: var(--head); font-size: 36px; font-weight: 700; color: var(--teal); margin: 0 0 4px; }
+.paso h3 { font-size: 28px; margin: 0 0 8px; }
+.paso p { font-size: 24px; line-height: 1.35; color: var(--soft); margin: 0; }
+.paso.oscuro { background: var(--teal); border-color: var(--teal); }
+.paso.oscuro .n, .paso.oscuro h3 { color: var(--white); }
+.paso.oscuro p { color: #D6EBF2; }
+.flecha { width: 56px; display: flex; align-items: center; justify-content: center; }
+.flecha x-shape { width: 40px; height: 22px; background: var(--teal); }
+.bucle-tit { font-size: 28px; font-weight: 700; color: var(--amber); margin: 28px 0 0; }
+.fila + .bucle-tit + .fila { margin-top: 16px; }
+
+/* ---------- Tabla de roles ---------- */
+table.roles { width: 100%; font-size: 24px; color: var(--text); margin-top: 36px; }
+table.roles tr.cab { background: var(--teal); }
+table.roles tr.cab th { color: var(--white); font-weight: 700; }
+table.roles tr.par { background: var(--white); }
+
+/* ---------- Impresión ---------- */
+.hojas { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 40px; margin-top: 40px; }
+.hojas img { width: 100%; height: 600px; object-fit: contain; background: var(--white); border: 2px solid var(--line); border-radius: 12px; box-shadow: 0 14px 32px rgba(14, 47, 60, 0.14); }
+
+/* ---------- Afirmación ---------- */
+section.afirma { background: var(--teal); }
+.afirma .eyebrow { color: #BFE3F2; }
+.afirma h2 { color: var(--white); font-size: 72px; }
+.afirma .pie, .afirma .num { color: #BFE3F2; }
+.cuatro { display: grid; grid-template-columns: 1fr 1fr; gap: 32px 56px; margin-top: 56px; }
+.cuatro h3 { color: var(--white); font-size: 36px; margin: 0 0 8px; }
+.cuatro p { color: #D6EBF2; font-size: 28px; line-height: 1.4; margin: 0; }
+
+/* ---------- Animación de llegada ---------- */
+@keyframes sube { from { opacity: 0; transform: translateY(24px); } to { opacity: 1; transform: translateY(0); } }
+.shot, .hojas img, .paso, .caja { animation: sube 520ms ease-out both; }
+.pareja .col + .col .shot, .hojas img + img { animation-delay: 160ms; }
