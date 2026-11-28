@@ -21,11 +21,18 @@
       Historia Clínica DEM-FOCEAS-001 · {{ rol_nombre(current_user) }}
     </div>
   </div>
+  <div class="d-flex flex-wrap gap-2">
+  {% if puede_sns %}
+  <a href="{{ url_for('sns.lista') }}" class="btn btn-outline-primary">
+    <i class="bi bi-cloud-upload me-1"></i> Indicadores SNS
+  </a>
+  {% endif %}
   {% if p_admision %}
   <a href="{{ url_for('hc.nuevo') }}" class="btn btn-primary">
     <i class="bi bi-person-plus me-1"></i> Admisión de paciente
   </a>
   {% endif %}
+  </div>
 </div>
 
 {# ───── Turno de guardia ───── #}

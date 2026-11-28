@@ -1,0 +1,116 @@
+{% extends "base.html" %}
+{% block title %}Indicadores SNS{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+  <div>
+    <h4 class="mb-0"><i class="bi bi-cloud-upload me-1"></i> Indicadores SNS</h4>
+    <div class="text-muted small">Historias firmadas para subir a la plataforma del SNS</div>
+  </div>
+  <div class="d-flex flex-wrap gap-2">
+    {% if conteo_pend %}
+    <form method="post" action="{{ url_for('sns.reintentar') }}">
+      <button class="btn btn-warning"><i class="bi bi-arrow-repeat me-1"></i> Reintentar pendientes ({{ conteo_pend }})</button>
+    </form>
+    {% endif %}
+    <form method="post" action="{{ url_for('sns.actualizar_catalogos') }}">
+      <button class="btn btn-outline-secondary" title="Descarga las listas vigentes del SNS">
+        <i class="bi bi-cloud-download me-1"></i> Actualizar catálogos
+      </button>
+    </form>
+    {% if puede_configurar %}
+    <button class="btn btn-outline-secondary" data-bs-toggle="collapse" data-bs-target="#cfgSns">
+      <i class="bi bi-gear me-1"></i> Configurar
+    </button>
+    {% endif %}
+  </div>
+</div>
+
+{% if not configurada %}
+  <div class="alert alert-warning small">
+    <i class="bi bi-key me-1"></i> La clave del SNS aún no está configurada en el servidor. Puede revisar
+    las historias; al enviarlas quedarán <b>pendientes</b> hasta que se configure.
+  </div>
+{% endif %}
+{% if not (hosp and hosp.sns_region_id and hosp.sns_hospital_id) and not current_user.is_admin %}
+  <div class="alert alert-warning small">
+    <i class="bi bi-hospital me-1"></i> Falta indicar los códigos de región y hospital del SNS
+    {% if puede_configurar %}(botón <b>Configurar</b>){% else %}(pídaselo al gerente o al administrador){% endif %}.
+  </div>
+{% endif %}
+
+{% if puede_configurar %}
+<div class="collapse mb-3" id="cfgSns">
+  <div class="card card-body">
+    <form method="post" action="{{ url_for('sns.configurar') }}" class="row g-2 align-items-end">
+      {% if current_user.is_admin %}
+      <div class="col-12 col-md-4">
+        <label class="form-label small">Hospital</label>
+        <select name="hospital" class="form-select" required>
+          {% for n in hospitales %}<option {% if hosp and hosp.nombre == n %}selected{% endif %}>{{ n }}</option>{% endfor %}
+        </select>
+      </div>
+      {% endif %}
+      <div class="col-6 col-md-3">
+        <label class="form-label small">Región SNS</label>
+        <input name="sns_region_id" class="form-control" inputmode="numeric" value="{{ hosp.sns_region_id if hosp and hosp.sns_region_id else 5 }}">
+      </div>
+      <div class="col-6 col-md-3">
+        <label class="form-label small">Hospital SNS</label>
+        <input name="sns_hospital_id" class="form-control" inputmode="numeric" value="{{ hosp.sns_hospital_id if hosp and hosp.sns_hospital_id else '' }}" placeholder="191">
+      </div>
+      <div class="col-12 col-md-2"><button class="btn btn-primary w-100">Guardar</button></div>
+      <div class="col-12 small text-muted">
+        Son los números que aparecen en la plataforma: «5 - R5 Valdesia» y «191 - HOSPITAL MUNICIPAL LOS CACAOS».
+        Catálogos: {{ cat_actualizado or 'copia incluida (sin diagnósticos secundarios; pulse Actualizar catálogos)' }}.
+      </div>
+    </form>
+  </div>
+</div>
+{% endif %}
+
+<ul class="nav nav-pills mb-3">
+  <li class="nav-item"><a class="nav-link {% if vista != 'subidas' %}active{% endif %}" href="{{ url_for('sns.lista') }}">Por subir <span class="badge text-bg-light">{{ conteo_por_subir }}</span></a></li>
+  <li class="nav-item"><a class="nav-link {% if vista == 'subidas' %}active{% endif %}" href="{{ url_for('sns.lista', ver='subidas') }}">Subidas</a></li>
+</ul>
+
+{% if not filas %}
+  <div class="text-center text-muted py-5">
+    <i class="bi bi-check2-circle fs-1"></i>
+    <div>{{ 'Todavía no hay historias subidas.' if vista == 'subidas' else 'No hay historias firmadas pendientes de subir.' }}</div>
+  </div>
+{% endif %}
+
+<div class="vstack gap-2">
+{% for hc, env in filas %}
+  {% set est = env.estado if env else 'sin_revisar' %}
+  <div class="card">
+    <div class="card-body d-flex flex-wrap align-items-center gap-2">
+      <div class="flex-grow-1" style="min-width: 12rem;">
+        <div class="fw-semibold">{{ hc.paciente_nombre }}</div>
+        <div class="small text-muted">
+          Llegada {{ hc.llegada_at.strftime('%d/%m %I:%M %p') }} · Firmada {{ hc.firmado_at.strftime('%d/%m %I:%M %p') if hc.firmado_at else '' }}
+          {% if hc.firma_nombre %}· {{ hc.firma_nombre }}{% endif %}
+        </div>
+        {% if env and env.ultimo_error and est != 'enviado' %}
+          <div class="small text-danger text-break">{{ env.ultimo_error }}</div>
+        {% endif %}
+      </div>
+      <span class="badge text-bg-{{ ESTADOS[est][1] }}">{{ ESTADOS[est][0] }}</span>
+      {% if est == 'verificar' %}
+        <form method="post" action="{{ url_for('sns.confirmar', hc_id=hc.id) }}" class="d-flex gap-1">
+          <button name="llego" value="si" class="btn btn-sm btn-outline-success">Sí llegó</button>
+          <button name="llego" value="no" class="btn btn-sm btn-outline-secondary">No llegó</button>
+        </form>
+      {% elif est not in ('enviado', 'manual') %}
+        <a href="{{ url_for('sns.revisar', hc_id=hc.id) }}" class="btn btn-sm btn-primary">
+          <i class="bi bi-ui-checks me-1"></i> Revisar y enviar
+        </a>
+      {% elif env.enviado_at %}
+        <span class="small text-muted">{{ env.enviado_at.strftime('%d/%m %I:%M %p') }}</span>
+      {% endif %}
+    </div>
+  </div>
+{% endfor %}
+</div>
+{% endblock %}

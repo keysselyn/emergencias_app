@@ -107,6 +107,10 @@ class Hospital(db.Model):
     guardia_hora_inicio = db.Column(db.Integer, nullable=True)
     guardia_duracion_horas = db.Column(db.Integer, nullable=True)
 
+    # Plataforma Indicadores SNS: códigos de región y hospital (p. ej. 5 y 191)
+    sns_region_id = db.Column(db.Integer, nullable=True)
+    sns_hospital_id = db.Column(db.Integer, nullable=True)
+
     __table_args__ = {
         "mysql_engine": "InnoDB",
         "mysql_charset": "utf8mb4",
@@ -623,3 +627,33 @@ class GuardiaSustitucion(db.Model):
             "mysql_collate": "utf8mb4_unicode_ci",
         },
     )
+
+
+class SnsEnvio(db.Model):
+    """Reporte de una historia clínica firmada a la plataforma Indicadores SNS.
+    Estados: pendiente (revisada, falta conexión), enviado, error (el SNS la
+    rechazó), verificar (no se sabe si llegó), manual (subida a mano)."""
+
+    __tablename__ = "sns_envios"
+
+    id = db.Column(db.Integer, primary_key=True)
+    historia_id = db.Column(
+        db.Integer, db.ForeignKey("historias_clinicas.id"), nullable=False, unique=True, index=True
+    )
+    historia = db.relationship("HistoriaClinica")
+    hospital = db.Column(db.String(200), nullable=False, index=True)
+    estado = db.Column(db.String(20), nullable=False, default="pendiente", index=True)
+    payload = db.Column(db.Text, nullable=True)  # JSON exacto que se envía
+    intentos = db.Column(db.Integer, nullable=False, default=0)
+    ultimo_error = db.Column(db.String(500), nullable=True)
+    revisado_por_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=True)
+    revisado_por = db.relationship("User", foreign_keys=[revisado_por_id])
+    revisado_at = db.Column(db.DateTime, nullable=True)
+    enviado_at = db.Column(db.DateTime, nullable=True, index=True)
+    updated_at = db.Column(db.DateTime, nullable=True)
+
+    __table_args__ = {
+        "mysql_engine": "InnoDB",
+        "mysql_charset": "utf8mb4",
+        "mysql_collate": "utf8mb4_unicode_ci",
+    }

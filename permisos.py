@@ -127,7 +127,22 @@ def solo_sala(u) -> bool:
 
 def endpoint_permitido_solo_sala(endpoint: str | None) -> bool:
     endpoint = endpoint or ""
-    return endpoint.startswith("hc.") or endpoint in ENDPOINTS_SOLO_SALA
+    return endpoint.startswith(("hc.", "sns.")) or endpoint in ENDPOINTS_SOLO_SALA
+
+
+# ----------------------------------------------------------------------
+#   Indicadores SNS: suben las historias firmadas a la plataforma del SNS.
+#   El médico no hace este paso (se le descarga a admisión/facturación).
+# ----------------------------------------------------------------------
+SNS = FACTURACION | {"enfermera", "gerente_emergencias"}
+
+
+def puede_sns(u) -> bool:
+    return rol(u) in SNS or _es_admin(u)
+
+
+def puede_configurar_sns(u) -> bool:
+    return rol(u) == "gerente_emergencias" or _es_admin(u)
 
 
 def modulos_ver(u) -> bool:

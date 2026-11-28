@@ -173,6 +173,11 @@ from historia_clinica import bp as historia_clinica_bp
 
 app.register_blueprint(historia_clinica_bp)
 
+# Indicadores SNS (subida de historias firmadas a la plataforma del SNS)
+from sns_indicadores import bp as sns_bp
+
+app.register_blueprint(sns_bp)
+
 
 # ==============================
 # DECORADORES DE PERMISOS
@@ -250,8 +255,9 @@ TOTAL_MODULOS = requiere(
 @app.context_processor
 def inject_permisos_modulos():
     if not current_user.is_authenticated:
-        return dict(mod_ver=False, mod_crear=False, mod_total=False, solo_sala=False)
+        return dict(mod_ver=False, mod_crear=False, mod_total=False, solo_sala=False, puede_sns=False)
     return dict(
+        puede_sns=P.puede_sns(current_user),
         mod_ver=P.modulos_ver(current_user),
         mod_crear=P.modulos_crear(current_user),
         mod_total=P.modulos_total(current_user),

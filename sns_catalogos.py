@@ -1,0 +1,171 @@
+"""
+sns_catalogos.py
+
+Catálogos de la plataforma "Indicadores SNS" (copiados tal cual de su sistema,
+con sus mismos códigos). Sirven de respaldo: cuando hay conexión, el módulo
+descarga la versión vigente y la guarda en instance/sns_catalogos.json.
+
+El catálogo de diagnósticos secundarios (unos 350) no se copia aquí: se
+descarga del SNS con "Actualizar catálogos".
+"""
+
+TRANSPORTATION = [
+    {"trans_id": 0, "trans_ty": "Medios propios"},
+    {"trans_id": 1, "trans_ty": "Sistema 9.1.1."},
+    {"trans_id": 2, "trans_ty": "Ambulancia Privada"},
+    {"trans_id": 3, "trans_ty": "CRUE"},
+    {"trans_id": 4, "trans_ty": "Otros medios"},
+]
+
+INSURERS = [
+    {"ins_id": 26, "ins_na": "Sin Seguro"},
+    {"ins_id": 1, "ins_na": "ARS Monumental"},
+    {"ins_id": 2, "ins_na": "Mapfre Salud ARS"},
+    {"ins_id": 3, "ins_na": "ARS SeNaSa"},
+    {"ins_id": 4, "ins_na": "ARS Futuro"},
+    {"ins_id": 5, "ins_na": "ARS Reservas"},
+    {"ins_id": 6, "ins_na": "ARS Universal"},
+    {"ins_id": 7, "ins_na": "ARS Renacer"},
+    {"ins_id": 8, "ins_na": "ARS GMA"},
+    {"ins_id": 9, "ins_na": "Administradora de Riesgos de Salud Yunén"},
+    {"ins_id": 10, "ins_na": "Medicard"},
+    {"ins_id": 11, "ins_na": "Salud Dominicana"},
+    {"ins_id": 12, "ins_na": "Bupa Dominicana, S.A."},
+    {"ins_id": 13, "ins_na": "Instituto de Seguridad Social del CODIA"},
+    {"ins_id": 14, "ins_na": "ARS Primera"},
+    {"ins_id": 15, "ins_na": "ARS Simag"},
+    {"ins_id": 16, "ins_na": "ARS MetaSalud"},
+    {"ins_id": 17, "ins_na": "ARS Asemap"},
+    {"ins_id": 18, "ins_na": "ARS Plan Salud Banco Central"},
+    {"ins_id": 19, "ins_na": "BMI Companies"},
+    {"ins_id": 20, "ins_na": "Pladent"},
+    {"ins_id": 21, "ins_na": "WorldWide Seguros"},
+    {"ins_id": 22, "ins_na": "Serena Salud"},
+    {"ins_id": 23, "ins_na": "Claria Internacional, SRL"},
+    {"ins_id": 24, "ins_na": "Asistensi Dominicana"},
+    {"ins_id": 25, "ins_na": "ARS-CMD, Colegio Médico Dominicano"},
+    {"ins_id": 98, "ins_na": "Otros seguros nacional"},
+    {"ins_id": 99, "ins_na": "Otros seguros internacional"},
+]
+
+REASONS = [
+    {"rsn_id": 1, "rsn_na": "Accidente de tránsito"},
+    {"rsn_id": 2, "rsn_na": "Heridas por arma blanca"},
+    {"rsn_id": 3, "rsn_na": "Heridas por arma de fuego"},
+    {"rsn_id": 4, "rsn_na": "Intoxicación alcohólica"},
+    {"rsn_id": 5, "rsn_na": "Intoxicacion alimentaria"},
+    {"rsn_id": 6, "rsn_na": "Ahogamiento"},
+    {"rsn_id": 7, "rsn_na": "Enfermedad febril"},
+    {"rsn_id": 8, "rsn_na": "Pesquisa prenatal u otra supervisión del embarazo"},
+    {"rsn_id": 9, "rsn_na": "Enfermedades cardíacas"},
+    {"rsn_id": 10, "rsn_na": "Enfermedades hiperténsicas"},
+    {"rsn_id": 11, "rsn_na": "Diarrea"},
+    {"rsn_id": 12, "rsn_na": "Infección respiratoria"},
+    {"rsn_id": 13, "rsn_na": "Violencia domestica"},
+    {"rsn_id": 14, "rsn_na": "Cefalea"},
+    {"rsn_id": 15, "rsn_na": "Mareo"},
+    {"rsn_id": 16, "rsn_na": "Dolor abdominal"},
+    {"rsn_id": 17, "rsn_na": "Dolor toraxico"},
+    {"rsn_id": 18, "rsn_na": "Vomito"},
+    {"rsn_id": 19, "rsn_na": "Melena"},
+    {"rsn_id": 20, "rsn_na": "Palpitaciones"},
+    {"rsn_id": 21, "rsn_na": "Ulceras vasculares"},
+    {"rsn_id": 22, "rsn_na": "Pie diabético"},
+    {"rsn_id": 23, "rsn_na": "Disnea"},
+    {"rsn_id": 99, "rsn_na": "Otro motivo"},
+]
+
+RISKS = [
+    {"risk_id": 1, "risk_na": "Azul"},
+    {"risk_id": 2, "risk_na": "Verde"},
+    {"risk_id": 3, "risk_na": "Amarillo"},
+    {"risk_id": 4, "risk_na": "Naranja"},
+    {"risk_id": 5, "risk_na": "Rojo"},
+]
+
+DESTINATIONS = [
+    {"dest_id": 1, "dest_na": "Observación"},
+    {"dest_id": 2, "dest_na": "Nebulización"},
+    {"dest_id": 3, "dest_na": "Sutura"},
+    {"dest_id": 4, "dest_na": "Yeso"},
+    {"dest_id": 5, "dest_na": "Traumashock"},
+    {"dest_id": 6, "dest_na": "Medicación"},
+]
+
+DISCHARGE = [
+    {"disc_id": 1, "disc_na": "Hospitalización"},
+    {"disc_id": 2, "disc_na": "UCI"},
+    {"disc_id": 3, "disc_na": "Alta Médica"},
+    {"disc_id": 4, "disc_na": "Alta a petición"},
+    {"disc_id": 5, "disc_na": "Fuga"},
+    {"disc_id": 6, "disc_na": "Fallecido"},
+    {"disc_id": 7, "disc_na": "Referido"},
+]
+
+DIAG_PRIMARY = [
+    {"diag_pri_cd": "I60-I69", "diag_pri_na": "Enfermedades cerebrovasculares"},
+    {"diag_pri_cd": "R10-R19", "diag_pri_na": "Síntomas de enfermedades digestivas y desórdenes abdominales"},
+    {"diag_pri_cd": "R09", "diag_pri_na": "Asfixia"},
+    {"diag_pri_cd": "E10-E16", "diag_pri_na": "Diabetes Mellitus"},
+    {"diag_pri_cd": "E15-E16", "diag_pri_na": "Otros desórdenes de la regulación de la glucosa y secreción interna pancreatica."},
+    {"diag_pri_cd": "K35-K63", "diag_pri_na": "Otras enfermedades de los intestinos"},
+    {"diag_pri_cd": "Y90-Y91", "diag_pri_na": "Acoholismo y otros factores no clasificados en otra parte "},
+    {"diag_pri_cd": "S00-S09", "diag_pri_na": "Traumatismos de la cabeza"},
+    {"diag_pri_cd": "S10-S19", "diag_pri_na": "Traumatismo de cuello"},
+    {"diag_pri_cd": "S20-S29", "diag_pri_na": "Traumatismos de tórax"},
+    {"diag_pri_cd": "S30-S39", "diag_pri_na": "Traumatismo del abdomen, área lumbosacra y pelvis"},
+    {"diag_pri_cd": "S40-S69", "diag_pri_na": "Traumatismo de extremidades superiores"},
+    {"diag_pri_cd": "S70-S99", "diag_pri_na": "Traumatismo de extremidades inferiores"},
+    {"diag_pri_cd": "T20-T32", "diag_pri_na": "Quemaduras y corrosiones"},
+    {"diag_pri_cd": "F10-F19", "diag_pri_na": "Trastornos mentales y de comportamiento debidos al consumo de psicotrópicos"},
+    {"diag_pri_cd": "A05", "diag_pri_na": "Otras intoxicaciones alimentarias bacterianas"},
+    {"diag_pri_cd": "I20-I25", "diag_pri_na": "Enfermedades cardíacas isquémicas"},
+    {"diag_pri_cd": "J00-J01,J05-J06,J09-J11,J22", "diag_pri_na": "Infecciones agudas de las vías respiratorias superiores"},
+    {"diag_pri_cd": "I10-I15", "diag_pri_na": "Enfermedades hipertensivas"},
+    {"diag_pri_cd": "B82.9", "diag_pri_na": "Helmintiasis"},
+    {"diag_pri_cd": "K91.9", "diag_pri_na": "Colecistitis"},
+    {"diag_pri_cd": "N25-N29", "diag_pri_na": "Otros trastornos del riñón y del uréter"},
+    {"diag_pri_cd": "N31-N39", "diag_pri_na": "Otras enfermedades del sistema urinario"},
+    {"diag_pri_cd": "Z34-Z36", "diag_pri_na": "Intervenciones relativas a la reproducción"},
+    {"diag_pri_cd": "J12-J18", "diag_pri_na": "Gripe y Neumonía"},
+    {"diag_pri_cd": "N80-N94", "diag_pri_na": "Trastornos no inflamatorios de los órganos genitales femeninos"},
+    {"diag_pri_cd": "K29", "diag_pri_na": "Gastritis y duodenitis"},
+    {"diag_pri_cd": "A53-A64", "diag_pri_na": "Infecciones con un modo de transmisión predominantemente sexual"},
+    {"diag_pri_cd": "L00-L99", "diag_pri_na": "Enfermedades de la piel y el tejido subcutáneo"},
+    {"diag_pri_cd": "Z30", "diag_pri_na": "Intervenciones relativas a la reproducción"},
+    {"diag_pri_cd": "N70-N75", "diag_pri_na": "Enfermedades inflamatorias de los órganos pélvicos femeninos"},
+    {"diag_pri_cd": "R10", "diag_pri_na": "Síntomas de enfermedades digestivas y desórdenes abdominales"},
+    {"diag_pri_cd": "M60-M79", "diag_pri_na": "Trastornos de los tejidos blandos"},
+    {"diag_pri_cd": "J00-J06", "diag_pri_na": "Infecciones agudas de las vías respiratorias superiores"},
+    {"diag_pri_cd": "M54", "diag_pri_na": "Dorsalgia."},
+    {"diag_pri_cd": "H10-H13", "diag_pri_na": "Trastornos de la conjuntiva"},
+    {"diag_pri_cd": "R50,A90,A01,A2.9,B54", "diag_pri_na": "Enfermedad febril (dengue clásico, fiebre tifoidea, fiebre paratifoidea, leptospirosis, malaria)"},
+    {"diag_pri_cd": "B50-B64", "diag_pri_na": "Enfermedades debidas a protozoos"},
+    {"diag_pri_cd": "F30-F39", "diag_pri_na": "Trastornos del humor (afectivos)"},
+    {"diag_pri_cd": "O20-O29", "diag_pri_na": "Otras enfermedades de la madre que pueden afectar al feto"},
+    {"diag_pri_cd": "O10-O16", "diag_pri_na": "Edema, proteinura e hipertensión en el embarazo, el parto y el puerperio"},
+    {"diag_pri_cd": "O85-O92", "diag_pri_na": "Enfermedades postparto"},
+    {"diag_pri_cd": "H92.0,K08.8,K62.8,N54.6,M79.1,M79.6,M79.8,M89.8,M94.8,R07.0,R07.3,R07.4,R30.9,R52.9", "diag_pri_na": "Dolores agudos"},
+    {"diag_pri_cd": "N20-N39", "diag_pri_na": "Enfermedades del aparato genitourinario"},
+    {"diag_pri_cd": "N17-N19", "diag_pri_na": "Insuficiencia renal"},
+    {"diag_pri_cd": "D50-D53", "diag_pri_na": "Anemias nutricionales "},
+    {"diag_pri_cd": "D55-D59", "diag_pri_na": "Anemia hemolítica"},
+    {"diag_pri_cd": "D60-D64", "diag_pri_na": "Aplasia y otras anemias"},
+    {"diag_pri_cd": "R31, R33, R39", "diag_pri_na": "Síntomas de enfermedades urinarias"},
+    {"diag_pri_cd": "R42", "diag_pri_na": "Mareo y desvanecimiento"},
+    {"diag_pri_cd": "R45", "diag_pri_na": "Síntomas y signos que involucran el estado emocional"},
+    {"diag_pri_cd": "R46", "diag_pri_na": "Síntomas y signos que involucran la apariencia y el comportamiento"},
+    {"diag_pri_cd": "R50-R58, R63-R65", "diag_pri_na": "Síntomas generales"},
+    {"diag_pri_cd": "A09", "diag_pri_na": "Diarrea y gastroenteritis de presunto origen infeccioso"},
+]
+
+RESPALDO = {
+    "transportation": TRANSPORTATION,
+    "insurers": INSURERS,
+    "reasons": REASONS,
+    "risks": RISKS,
+    "destinations": DESTINATIONS,
+    "discharge": DISCHARGE,
+    "diag_primary": DIAG_PRIMARY,
+    "diag_secondary": [],
+}

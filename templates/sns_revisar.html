@@ -1,0 +1,189 @@
+{% extends "base.html" %}
+{% block title %}Subir al SNS — {{ hc.paciente_nombre }}{% endblock %}
+
+{% macro opciones(lista, idk, nak, sel) -%}
+  {% for o in lista %}<option value="{{ o[idk] }}" {% if sel is not none and sel|string == o[idk]|string %}selected{% endif %}>{{ o[nak]|trim }}</option>{% endfor %}
+{%- endmacro %}
+
+{% block content %}
+<style>
+  .sns-sug { font-size: .72rem; }
+  .diag-op { cursor: pointer; }
+  .diag-op.active { border-color: var(--bs-primary) !important; background: var(--bs-primary-bg-subtle); }
+</style>
+
+<div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+  <div>
+    <h4 class="mb-0"><i class="bi bi-cloud-upload me-1"></i> Subir al SNS</h4>
+    <div class="text-muted small">{{ hc.paciente_nombre }} · firmada por {{ hc.firma_nombre or '—' }}</div>
+  </div>
+  <div class="d-flex gap-2">
+    <a href="{{ url_for('hc.ver', hc_id=hc.id) }}" class="btn btn-outline-secondary btn-sm" target="_blank"><i class="bi bi-file-medical me-1"></i> Ver historia</a>
+    <a href="{{ url_for('sns.lista') }}" class="btn btn-outline-secondary btn-sm">Volver</a>
+  </div>
+</div>
+
+{% if env and env.estado in ('pendiente', 'error') %}
+  <div class="alert alert-{{ ESTADOS[env.estado][1] }} small">
+    <b>{{ ESTADOS[env.estado][0] }}.</b> {{ env.ultimo_error or '' }}
+  </div>
+{% endif %}
+
+<div class="card mb-3">
+  <div class="card-body small">
+    <div class="fw-semibold mb-1">Lo que registró la historia</div>
+    <div class="row g-1">
+      {% for k, val in resumen.items() %}<div class="col-6 col-md-4"><span class="text-muted">{{ k }}:</span> {{ val }}</div>{% endfor %}
+      <div class="col-12"><span class="text-muted">Diagnóstico del médico:</span> <span class="fw-semibold">{{ d.diagnosticos or '—' }}</span></div>
+    </div>
+  </div>
+</div>
+
+<form method="post" id="formSns" class="card">
+  <div class="card-body row g-3">
+    <div class="col-12 col-md-8">
+      <label class="form-label fw-semibold">Nombre</label>
+      <input name="p_name" class="form-control" value="{{ v.p_name }}" required>
+    </div>
+    <div class="col-12 col-md-4">
+      <label class="form-label fw-semibold">Edad</label>
+      <div class="input-group">
+        <input name="edad" class="form-control" inputmode="numeric" value="{{ v.edad }}" required>
+        <input type="radio" class="btn-check" name="edad_periodo" id="ep_a" value="anios" {% if v.edad_periodo != 'meses' %}checked{% endif %}>
+        <label class="btn btn-outline-secondary" for="ep_a">años</label>
+        <input type="radio" class="btn-check" name="edad_periodo" id="ep_m" value="meses" {% if v.edad_periodo == 'meses' %}checked{% endif %}>
+        <label class="btn btn-outline-secondary" for="ep_m">meses</label>
+      </div>
+    </div>
+
+    <div class="col-12 col-md-4">
+      <label class="form-label fw-semibold">Medio de llegada</label>
+      <select name="trans_id" class="form-select">{{ opciones(cat.transportation, 'trans_id', 'trans_ty', v.trans_id) }}</select>
+    </div>
+    <div class="col-12 col-md-4">
+      <label class="form-label fw-semibold">Seguro médico</label>
+      <select name="ins_id" id="ins_id" class="form-select">{{ opciones(cat.insurers|sort(attribute='ins_na'), 'ins_id', 'ins_na', v.ins_id) }}</select>
+      <input name="other_ins_na" id="other_ins_na" class="form-control mt-1" placeholder="Nombre del seguro" value="{{ v.other_ins_na or '' }}">
+    </div>
+    <div class="col-12 col-md-4">
+      <label class="form-label fw-semibold">Motivo de consulta</label>
+      <select name="rsn_id" id="rsn_id" class="form-select">{{ opciones(cat.reasons|sort(attribute='rsn_na'), 'rsn_id', 'rsn_na', v.rsn_id) }}</select>
+      <input name="other_rsn_na" id="other_rsn_na" class="form-control mt-1" placeholder="Otro motivo" value="{{ v.other_rsn_na or '' }}">
+    </div>
+
+    {% for k, label in [('arrival','Ingreso a sala'), ('triage_beg','Inicio de triaje'), ('triage_end','Finalización de triaje'), ('discharge','Egreso')] %}
+    <div class="col-6 col-md-3">
+      <label class="form-label fw-semibold">{{ label }}</label>
+      <input type="datetime-local" name="{{ k }}" class="form-control" value="{{ v[k] }}" required>
+    </div>
+    {% endfor %}
+
+    <div class="col-12 col-md-4">
+      <label class="form-label fw-semibold">Clasificación de riesgo</label>
+      <select name="risk_id" class="form-select">
+        <option value="">—</option>{{ opciones(cat.risks, 'risk_id', 'risk_na', v.risk_id) }}
+      </select>
+    </div>
+    <div class="col-6 col-md-4">
+      <label class="form-label fw-semibold">Destino en sala</label>
+      <select name="dest_id" class="form-select">{{ opciones(cat.destinations, 'dest_id', 'dest_na', v.dest_id) }}</select>
+    </div>
+    <div class="col-6 col-md-4">
+      <label class="form-label fw-semibold">Razón de egreso</label>
+      <select name="disc_id" class="form-select">{{ opciones(cat.discharge, 'disc_id', 'disc_na', v.disc_id) }}</select>
+    </div>
+
+    <div class="col-12">
+      <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
+        <label class="form-label fw-semibold mb-0">Diagnóstico CIE-10 (SNS)</label>
+        {% if ia %}<button type="button" id="btnIa" class="btn btn-sm btn-outline-primary"><i class="bi bi-stars me-1"></i> Sugerir con IA</button>{% endif %}
+      </div>
+      {% if v.diag_candidatos %}
+        <div class="small text-muted my-1">Sugerencias según el diagnóstico del médico (toque una):</div>
+        <div class="vstack gap-1 mb-2">
+          {% for o in v.diag_candidatos %}
+            <div class="diag-op border rounded px-2 py-1 small" data-pri="{{ o.pri }}" data-sec="{{ o.sec or '' }}">
+              {{ o.texto }} <span class="text-muted">— {{ o.grupo|trim }}</span>
+            </div>
+          {% endfor %}
+        </div>
+      {% elif d.diagnosticos %}
+        <div class="small text-muted my-1">No se encontró una coincidencia automática; elíjalo en las listas.</div>
+      {% endif %}
+      <div id="iaMsg" class="small mb-2"></div>
+      <div class="row g-2">
+        <div class="col-12 col-md-6">
+          <select name="diag_pri_cd" id="diag_pri" class="form-select">
+            <option value="">— Grupo (primario) —</option>
+            {% for p in cat.diag_primary|sort(attribute='diag_pri_na') %}
+              <option value="{{ p.diag_pri_cd }}" {% if v.diag_pri_cd == p.diag_pri_cd %}selected{% endif %}>{{ p.diag_pri_na|trim }} ({{ p.diag_pri_cd }})</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="col-12 col-md-6">
+          <select name="diag_sec_cd" id="diag_sec" class="form-select"></select>
+        </div>
+      </div>
+      {% if not cat.diag_secondary %}
+        <div class="small text-warning mt-1">Faltan los diagnósticos secundarios: pulse «Actualizar catálogos» en la lista.</div>
+      {% endif %}
+    </div>
+  </div>
+
+  <div class="card-footer d-flex flex-wrap justify-content-between gap-2">
+    <button name="accion" value="manual" class="btn btn-outline-secondary" formnovalidate
+            onclick="return confirm('¿Ya la subió a mano en la plataforma del SNS?')">
+      Ya la subí a mano
+    </button>
+    <button name="accion" value="enviar" class="btn btn-primary px-4">
+      <i class="bi bi-send me-1"></i> Validar y enviar
+    </button>
+  </div>
+</form>
+
+<script>
+(function () {
+  const SEC = {{ cat.diag_secondary|tojson }};
+  const pri = document.getElementById("diag_pri"), sec = document.getElementById("diag_sec");
+  function llenarSec(valor) {
+    const lista = SEC.filter(s => s.diag_pri_cd === pri.value);
+    sec.innerHTML = "";
+    sec.disabled = lista.length === 0;
+    sec.add(new Option(lista.length ? "— Específico (secundario) —" : "(este grupo no lleva secundario)", ""));
+    lista.sort((a, b) => a.diag_sec_na.localeCompare(b.diag_sec_na))
+         .forEach(s => sec.add(new Option(`${s.diag_sec_na.trim()} (${s.diag_sec_cd})`, s.diag_sec_cd, false, s.diag_sec_cd === valor)));
+    marcar();
+  }
+  function elegir(p, s) { pri.value = p; llenarSec(s || ""); }
+  function marcar() {
+    document.querySelectorAll(".diag-op").forEach(el =>
+      el.classList.toggle("active", el.dataset.pri === pri.value && (el.dataset.sec || "") === (sec.value || "")));
+  }
+  pri.addEventListener("change", () => llenarSec(""));
+  sec.addEventListener("change", marcar);
+  document.querySelectorAll(".diag-op").forEach(el => el.addEventListener("click", () => elegir(el.dataset.pri, el.dataset.sec)));
+  llenarSec({{ (v.diag_sec_cd or '')|tojson }});
+
+  function otros() {
+    const ins = document.getElementById("ins_id"), rsn = document.getElementById("rsn_id");
+    document.getElementById("other_ins_na").hidden = +ins.value < 98;
+    document.getElementById("other_rsn_na").hidden = +rsn.value < 98;
+  }
+  document.getElementById("ins_id").addEventListener("change", otros);
+  document.getElementById("rsn_id").addEventListener("change", otros);
+  otros();
+
+  const btn = document.getElementById("btnIa"), msg = document.getElementById("iaMsg");
+  if (btn) btn.addEventListener("click", async () => {
+    btn.disabled = true; msg.className = "small mb-2 text-muted"; msg.textContent = "Consultando…";
+    try {
+      const r = await fetch("{{ url_for('sns.diagnostico_ia', hc_id=hc.id) }}", {method: "POST"});
+      const j = await r.json();
+      if (j.ok) { elegir(j.primario, j.secundario); msg.className = "small mb-2 text-success"; msg.textContent = "IA sugiere: " + j.texto + ". Verifique antes de enviar."; }
+      else { msg.className = "small mb-2 text-danger"; msg.textContent = j.error; }
+    } catch (e) { msg.className = "small mb-2 text-danger"; msg.textContent = "No se pudo consultar la IA."; }
+    btn.disabled = false;
+  });
+})();
+</script>
+{% endblock %}
