@@ -149,14 +149,14 @@
               <div class="fw-semibold">{{ g.fecha }}</div>
               <small class="text-muted">{{ g.hospital }}</small>
             </div>
-            <span class="badge bg-light text-dark border">
+            <span class="badge bg-body-tertiary text-body border">
               Mat {{ g.total_matutino }} · Vesp {{ g.total_vespertino }} · Noc {{ g.total_nocturno }}
             </span>
           </div>
 
           <div class="mt-2 small text-muted">
             Médico de guardia:
-            <strong class="text-dark">
+            <strong class="text-body">
               {% if g.created_by %}
                 {{ g.created_by.nombre }} {{ g.created_by.apellido }}
               {% else %}
@@ -268,7 +268,7 @@
               <div class="small text-muted">
                 Faltan {{ fechas|length }} día(s):
                 {% for d in fechas %}
-                  <span class="badge bg-white border text-dark me-1 mb-1">
+                  <span class="badge bg-body-tertiary border text-body me-1 mb-1">
                     {{ d.strftime("%Y-%m-%d") }}
                   </span>
                 {% endfor %}

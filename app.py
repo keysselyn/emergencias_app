@@ -1682,21 +1682,41 @@ def hospitales_eliminar(h_id):
 @login_required
 @hospital_admin_required
 def usuarios_list():
+    """Lista de usuarios con filtros por hospital (admin general), rol y búsqueda.
+    El admin general ve por defecto su propio hospital; puede elegir «Todos»."""
     q = User.query
     if current_user.is_admin:
-        usuarios = q.order_by(
-            User.is_admin.desc(), User.is_hospital_admin.desc(), User.username.asc()
-        ).all()
+        f_hospital = request.args.get("hospital")
+        if f_hospital is None:  # primera vez: su hospital
+            f_hospital = current_user.hospital or ""
+        if f_hospital:
+            q = q.filter(User.hospital == f_hospital)
     else:
-        usuarios = (
-            q.filter(User.hospital == current_user.hospital)
-            .order_by(
-                User.is_admin.desc(), User.is_hospital_admin.desc(), User.username.asc()
-            )
-            .all()
-        )
+        f_hospital = current_user.hospital
+        q = q.filter(User.hospital == current_user.hospital)
 
-    return render_template("users_list.html", usuarios=usuarios)
+    f_rol = (request.args.get("rol") or "").strip()
+    if f_rol == "sin_rol":
+        q = q.filter(db.or_(User.rol.is_(None), User.rol == ""))
+    elif f_rol == "admin":
+        q = q.filter(db.or_(User.is_admin.is_(True), User.is_hospital_admin.is_(True)))
+    elif f_rol:
+        q = q.filter(User.rol == f_rol)
+
+    buscar = (request.args.get("q") or "").strip()
+    if buscar:
+        like = f"%{buscar}%"
+        q = q.filter(db.or_(User.username.ilike(like), User.nombre.ilike(like),
+                            User.apellido.ilike(like), User.cedula.ilike(like)))
+
+    usuarios = q.order_by(
+        User.hospital.asc(), User.is_admin.desc(), User.is_hospital_admin.desc(),
+        User.username.asc()
+    ).all()
+    return render_template(
+        "users_list.html", usuarios=usuarios, f_hospital=f_hospital or "",
+        f_rol=f_rol, buscar=buscar,
+    )
 
 
 def _rol_valido(valor):

@@ -25,7 +25,7 @@
 
         <!-- Horario del turno de guardia (gerente / admin) -->
         {% set hor = horario_turno(current_user.hospital) %}
-        <form class="row g-2 align-items-end mb-3 p-2 rounded-3 bg-light border" method="post"
+        <form class="row g-2 align-items-end mb-3 p-2 rounded-3 bg-body-tertiary border" method="post"
               action="{{ url_for('guardias_configurar_turno') }}">
             <div class="col-12 small text-muted">
                 <i class="bi bi-clock-history me-1"></i>Horario de la guardia:
@@ -206,7 +206,7 @@
                             {% set _ = colores.append(color_map[m.id]) %}
                             {% endfor %}
 
-                            <td class="p-1 day-box {% if celda.es_hoy %}today{% endif %}" style="
+                            <td class="p-1 day-box {% if celda.es_hoy %}today{% endif %} {% if not colores %}sin-guardia{% endif %}" style="
                         background:
                           {% if colores|length == 1 %}
                             {{ colores[0] }}
@@ -216,9 +216,9 @@
                               {{ colores[1] }} 100%
                             )
                           {% else %}
-                            #e9ecef
+                            var(--dia-vacio-bg)
                           {% endif %};
-                        color: white;
+                        color: {% if colores %}white{% else %}var(--dia-vacio-fg){% endif %};
                       " data-bs-toggle="modal" data-bs-target="#modalEditarDia" data-dia="{{ celda.fecha.day }}"
                                 data-medicos="{{ celda.medicos_ids | join(',') }}">
                                 <div class="fw-bold small">

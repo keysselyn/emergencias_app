@@ -7,6 +7,11 @@
   .prio-badge { display:inline-flex; align-items:center; justify-content:center;
     min-width: 2.4rem; height: 2.4rem; border-radius: 10px; font-weight: 700; font-size: 1.05rem; }
   .espera-min { font-variant-numeric: tabular-nums; }
+  @media (max-width: 576px) {
+    .hc-card .card-body { flex-wrap: wrap; row-gap: .5rem; }
+    .hc-card .card-body > .flex-grow-1 { flex-basis: calc(100% - 4rem); }
+    .hc-card .acciones { width: 100%; justify-content: flex-end; }
+  }
 </style>
 
 <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
@@ -88,7 +93,7 @@
           {% if h.medico and h.estado != 'espera' %} · <i class="bi bi-person-badge"></i> {{ nombre_usuario(h.medico) }}{% endif %}
         </div>
       </div>
-      <div class="d-flex gap-1 flex-shrink-0">
+      <div class="d-flex gap-1 flex-shrink-0 acciones">
         {% if p_admision and h.estado != 'firmada' %}
           <a class="btn btn-sm btn-outline-secondary" title="Datos generales y personales"
              href="{{ url_for('hc.editar_admision', hc_id=h.id) }}"><i class="bi bi-pencil"></i></a>

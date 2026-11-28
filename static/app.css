@@ -497,3 +497,25 @@ html, body {
 [data-bs-theme="dark"] .login-subtitle { color: var(--muted); }
 [data-bs-theme="dark"] .login-card .input-group-text { background-color: var(--bs-tertiary-bg); color: var(--muted); border-color: var(--bs-border-color); }
 [data-bs-theme="dark"] .login-footer-text { color: var(--muted); }
+
+/* ===================================================================
+   CELULAR — encabezados de página y textos fijos
+   =================================================================== */
+/* Encabezados con botones (Guardias, Usuarios, Hospitales...): en pantallas
+   angostas los botones bajan a una fila propia y no se parten en renglones. */
+.page-header-card .btn { white-space: nowrap; }
+@media (max-width: 576px) {
+  .page-header-card > .d-flex.justify-content-between { flex-wrap: wrap; gap: .75rem; }
+  .page-header-card > .d-flex.justify-content-between > :first-child { flex: 1 1 100%; min-width: 0; }
+  .page-header-card > .d-flex.justify-content-between > .d-flex { flex-wrap: wrap; }
+}
+
+/* Calendario: días sin guardia */
+:root { --dia-vacio-bg: #e9ecef; --dia-vacio-fg: #495057; }
+[data-bs-theme="dark"] { --dia-vacio-bg: #24324a; --dia-vacio-fg: #c9d3e3; }
+
+/* text-dark fijo: en oscuro pasa a texto claro, salvo sobre fondos de color claro */
+[data-bs-theme="dark"] .text-dark { color: var(--text) !important; }
+[data-bs-theme="dark"] .bg-warning.text-dark,
+[data-bs-theme="dark"] .bg-info.text-dark,
+[data-bs-theme="dark"] .keep-light .text-dark { color: #1d2430 !important; }

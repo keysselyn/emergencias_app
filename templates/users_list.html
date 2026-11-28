@@ -42,6 +42,39 @@
       </span>
       {% endif %}
     </div>
+
+    <!-- Filtros -->
+    <form method="get" class="row g-2 mt-2 align-items-end" id="filtrosUsuarios">
+      {% if current_user.is_admin %}
+      <div class="col-12 col-md-4">
+        <label class="form-label small text-muted mb-1" for="f_hospital">Hospital</label>
+        <select name="hospital" id="f_hospital" class="form-select form-select-sm" onchange="this.form.submit()">
+          <option value="" {% if not f_hospital %}selected{% endif %}>Todos los hospitales</option>
+          {% for h in HOSPITALES %}
+          <option value="{{ h.nombre }}" {% if f_hospital == h.nombre %}selected{% endif %}>{{ h.nombre }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      {% endif %}
+      <div class="col-6 col-md-3">
+        <label class="form-label small text-muted mb-1" for="f_rol">Rol</label>
+        <select name="rol" id="f_rol" class="form-select form-select-sm" onchange="this.form.submit()">
+          <option value="">Todos</option>
+          {% for k, nombre in ROLES.items() %}
+          <option value="{{ k }}" {% if f_rol == k %}selected{% endif %}>{{ nombre }}</option>
+          {% endfor %}
+          <option value="admin" {% if f_rol == 'admin' %}selected{% endif %}>Administradores</option>
+          <option value="sin_rol" {% if f_rol == 'sin_rol' %}selected{% endif %}>Sin rol asignado</option>
+        </select>
+      </div>
+      <div class="col-6 col-md-5">
+        <label class="form-label small text-muted mb-1" for="f_q">Buscar</label>
+        <div class="input-group input-group-sm">
+          <input type="search" name="q" id="f_q" value="{{ buscar }}" class="form-control" placeholder="Nombre, usuario o cédula">
+          <button class="btn btn-outline-primary" title="Buscar"><i class="bi bi-search"></i></button>
+        </div>
+      </div>
+    </form>
   </div>
 
   {% if usuarios %}

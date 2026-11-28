@@ -114,10 +114,10 @@ MODULOS_CREAR = {"medico", "gerente_emergencias"}
 
 
 # ----------------------------------------------------------------------
-#   Facturación: SÓLO la Sala de Emergencia (ni dashboard, ni registro
-#   diario, ni guardias, ni internamientos). Aplicado en app.before_request.
+#   Facturación y enfermería: SÓLO la Sala de Emergencia (ni dashboard, ni
+#   registro diario, ni guardias, ni internamientos). En app.before_request.
 # ----------------------------------------------------------------------
-SOLO_SALA = FACTURACION
+SOLO_SALA = FACTURACION | {"enfermera"}
 ENDPOINTS_SOLO_SALA = {"perfil", "logout", "login", "static", "manifest", "sw", "offline", "healthz"}
 
 
