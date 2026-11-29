@@ -1,0 +1,69 @@
+{# Tarjeta de cambios de guardia (calendario y página de cambios) #}
+        <div class="card border-0 shadow-sm mt-3" id="cambios">
+            <div class="card-body">
+                <h6 class="fw-semibold mb-1"><i class="bi bi-arrow-left-right me-1"></i> Cambios de guardia</h6>
+                <p class="small text-muted mb-2">
+                    Cuando dos médicos intercambian guardias. Los pacientes de ese día quedan a cargo de quien hace la guardia.
+                </p>
+                {% if cambios %}
+                <ul class="list-group list-group-flush small mb-3">
+                    {% for grupo_id, grupo in cambios %}
+                    <li class="list-group-item px-0 d-flex flex-wrap align-items-center gap-2">
+                        <div class="flex-grow-1">
+                            {% for c in grupo %}
+                            <div>
+                                <b>{{ c.fecha.strftime('%d/%m') }}</b>:
+                                {{ (c.medico.nombre ~ ' ' ~ (c.medico.apellido or '')) if c.medico.nombre else c.medico.username }}
+                                {% if c.sustituye_a %}hace la guardia de {{ (c.sustituye_a.nombre ~ ' ' ~ (c.sustituye_a.apellido or '')) if c.sustituye_a.nombre else c.sustituye_a.username }}{% else %}cubre la guardia{% endif %}
+                            </div>
+                            {% endfor %}
+                            <div class="text-muted">{{ grupo[0].motivo or '' }}{% if grupo[0].registrado_por %} · registró {{ grupo[0].registrado_por.nombre or grupo[0].registrado_por.username }}{% endif %}</div>
+                        </div>
+                        {% if grupo[0].cambio_id and puede_cambio(grupo) and grupo|map(attribute='fecha')|min >= hoy_guardia %}
+                        <form method="post" action="{{ url_for('hc.anular_cambio', grupo=grupo[0].cambio_id) }}"
+                              onsubmit="return confirm('¿Anular este cambio de guardia?');">
+                            <input type="hidden" name="volver" value="{{ volver }}">
+                            <button class="btn btn-sm btn-outline-danger">Anular</button>
+                        </form>
+                        {% endif %}
+                    </li>
+                    {% endfor %}
+                </ul>
+                {% else %}
+                <div class="small text-muted mb-3">No hay cambios registrados.</div>
+                {% endif %}
+
+                {% if puede_registrar is not defined or puede_registrar %}
+                <form method="post" action="{{ url_for('hc.cambio_guardia') }}" class="row g-2 align-items-end">
+                    <input type="hidden" name="volver" value="{{ volver }}">
+                    <div class="col-12 col-md-3">
+                        <label class="form-label small mb-0">Médico que cede su guardia</label>
+                        <select name="medico_a" class="form-select form-select-sm" required>
+                            {% for m in medicos %}<option value="{{ m.id }}" {% if m.id == current_user.id %}selected{% endif %}>{{ m.nombre }} {{ m.apellido or '' }}</option>{% endfor %}
+                        </select>
+                    </div>
+                    <div class="col-6 col-md-2">
+                        <label class="form-label small mb-0">Su guardia del</label>
+                        <input type="date" name="fecha_a" class="form-control form-control-sm" required min="{{ hoy_guardia.isoformat() }}">
+                    </div>
+                    <div class="col-12 col-md-3">
+                        <label class="form-label small mb-0">La hace</label>
+                        <select name="medico_b" class="form-select form-select-sm" required>
+                            <option value="">— Médico —</option>
+                            {% for m in medicos %}<option value="{{ m.id }}">{{ m.nombre }} {{ m.apellido or '' }}</option>{% endfor %}
+                        </select>
+                    </div>
+                    <div class="col-6 col-md-2">
+                        <label class="form-label small mb-0">A cambio de su guardia del <span class="text-muted">(opcional)</span></label>
+                        <input type="date" name="fecha_b" class="form-control form-control-sm" min="{{ hoy_guardia.isoformat() }}">
+                    </div>
+                    <div class="col-12 col-md-10">
+                        <input name="motivo" class="form-control form-control-sm" placeholder="Motivo (opcional)" maxlength="150">
+                    </div>
+                    <div class="col-12 col-md-2">
+                        <button class="btn btn-sm btn-primary w-100"><i class="bi bi-arrow-left-right me-1"></i>Registrar</button>
+                    </div>
+                </form>
+                {% endif %}
+            </div>
+        </div>

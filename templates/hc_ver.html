@@ -54,7 +54,7 @@
       <h6 class="text-uppercase small text-muted">Información general y personal</h6>
       <dl class="row small mb-0">
         {{ fila('Expediente', hc.expediente) }}
-        {{ fila('Médico de turno', [nombre_usuario(hc.medico) if hc.medico else '', texto_guardia]|select|join(' · ')) }}
+        {{ fila('Médico responsable', [nombre_usuario(hc.medico) if hc.medico else '', texto_guardia]|select|join(' · ')) }}
         {{ fila('Fecha', fmt_fecha(d.get('fecha'))) }}
         {{ fila('Llegada / clasificación', [d.get('hora_llegada'), d.get('hora_clasificacion'), d.get('hora_fin_clasificacion')]|select|join(' · ')) }}
         {{ fila('Sexo / edad', [{'M':'Masculino','F':'Femenino'}.get(d.get('sexo'), ''), (d.get('edad') ~ ' años') if d.get('edad') else '']|select|join(' · ')) }}
@@ -174,6 +174,30 @@
       </li>
     {% endfor %}
   </ul>
+</div></div>
+{% endif %}
+
+{% if p_reasignar %}
+<div class="card border-0 shadow-sm rounded-4 mb-3"><div class="card-body">
+  <h6 class="text-uppercase small text-muted">Pasar a otro médico</h6>
+  <p class="small text-muted mb-2">
+    {% if hc.medico %}Hoy está a cargo de <b>{{ nombre_usuario(hc.medico) }}</b>{% if atrasada %} y viene de una guardia anterior sin firmar{% endif %}.{% else %}Todavía no la ha tomado ningún médico.{% endif %}
+    Quien la reciba será el responsable de completarla y firmarla. Queda en la bitácora.
+  </p>
+  <form method="post" action="{{ url_for('hc.reasignar', hc_id=hc.id) }}" class="row g-2">
+    <div class="col-12 col-md-5">
+      <select name="medico_id" class="form-select form-select-sm" required>
+        <option value="">— Médico —</option>
+        {% for m in medicos_hosp if m.id != hc.medico_id %}<option value="{{ m.id }}">{{ nombre_usuario(m) }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="col-12 col-md-5">
+      <input name="motivo" class="form-control form-control-sm" placeholder="Motivo (obligatorio)" required maxlength="200">
+    </div>
+    <div class="col-12 col-md-2">
+      <button class="btn btn-sm btn-outline-primary w-100"><i class="bi bi-person-check me-1"></i>Pasar</button>
+    </div>
+  </form>
 </div></div>
 {% endif %}
 

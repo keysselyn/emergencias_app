@@ -267,6 +267,25 @@ def sustituciones_del_dia(hospital: str, dia) -> list:
     )
 
 
+def medicos_efectivos(hospital: str | None, dia) -> list:
+    """Médicos que de verdad hacen la guardia de ese día: los del calendario,
+    menos los que cambiaron o cedieron su guardia, más quienes la cubren."""
+    if not hospital or not dia:
+        return []
+    sust = sustituciones_del_dia(hospital, dia)
+    reemplazados = {s.sustituye_a_id for s in sust if s.sustituye_a_id}
+    presentes = [m for m in medicos_de_calendario(hospital, dia) if m.id not in reemplazados]
+    presentes += [s.medico for s in sust if s.medico]
+    return list({m.id: m for m in presentes if es_medico(m)}.values())
+
+
+def medico_de_guardia(hospital: str | None, dia):
+    """Médico responsable de los pacientes de esa guardia (o None si no hay o si
+    hay más de uno: entonces el paciente lo toma el médico de turno que lo atienda)."""
+    efectivos = medicos_efectivos(hospital, dia)
+    return efectivos[0] if len(efectivos) == 1 else None
+
+
 def guardia_actual_de(u, hospital: str | None = None, ahora=None):
     """Día de la guardia en la que este médico está de turno ahora, o None."""
     if not es_medico(u):
@@ -274,10 +293,10 @@ def guardia_actual_de(u, hospital: str | None = None, ahora=None):
     hospital = hospital or u.hospital
     ahora = ahora or now_local_naive()
     for d in guardias_vigentes(hospital, ahora):
-        if any(m.id == u.id for m in medicos_de_calendario(hospital, d)):
+        if any(m.id == u.id for m in medicos_efectivos(hospital, d)):
             return d
-    # Sustituto: cubre la guardia que declaró, desde su inicio hasta el
-    # inicio de la siguiente (o hasta su fin si dura más de 24 h).
+    # Sustituto declarado: cubre la guardia desde su inicio hasta el inicio de
+    # la siguiente (o hasta su fin si dura más de 24 h).
     inicio, duracion = horario(hospital)
     d = dia_de_guardia(ahora, hospital)
     for dia in {d, *guardias_vigentes(hospital, ahora)}:
@@ -295,25 +314,42 @@ def en_turno(u, hospital: str | None = None, ahora=None) -> bool:
 def puede_llenar(u, hc) -> bool:
     """Puede escribir la parte médica de la historia.
 
-    La historia queda ligada al médico de turno que la tomó: otro médico sólo
-    puede continuarla cuando el titular ya no está de turno (cambio de guardia).
+    Cada médico es responsable de las historias de su servicio: la que tomó
+    queda a su nombre y sólo él la llena, corrige y firma, esté o no de turno.
+    Pasarla a otro médico lo hacen el gerente o auditoría (reasignar).
+    Un paciente que nadie ha tomado lo toma el médico que está de turno.
     """
     if not es_medico(u) or hc.estado == "firmada":
         return False
-    if hc.estado == "correccion" and hc.medico_id == u.id:
-        return True  # el médico que la firmó corrige aunque no esté de turno
-    if hc.estado == "atencion" and hc.medico_id:
-        if hc.medico_id == u.id:
-            return True  # el titular la termina aunque haya acabado su turno
-        titular = hc.medico
-        if titular is not None and en_turno(titular, hc.hospital):
-            return False
+    if hc.medico_id:
+        return hc.medico_id == u.id
     return en_turno(u, hc.hospital)
 
 
-def es_traspaso(u, hc) -> bool:
-    """El médico toma una historia en atención que era de otro (cambio de guardia)."""
-    return hc.estado == "atencion" and bool(hc.medico_id) and hc.medico_id != u.id
+REASIGNAN = {"gerente_emergencias", "auditoria"}
+
+
+def puede_reasignar(u) -> bool:
+    """Pasar una historia sin firmar a otro médico: gerente, auditoría y administradores."""
+    return rol(u) in REASIGNAN or _es_admin(u)
+
+
+def ve_panel_medicos(u) -> bool:
+    """Panel de historias por médico: dirección, gerencia, auditoría y admin
+    ven a todos; cada médico ve sólo lo suyo."""
+    return rol(u) in SUPERVISION or _es_admin(u) or es_medico(u)
+
+
+def historia_atrasada(hc, ahora=None) -> bool:
+    """Historia sin firmar que viene de una guardia que ya terminó."""
+    if hc.estado not in ("espera", "atencion", "correccion") or not hc.medico_id:
+        return False
+    ahora = ahora or now_local_naive()
+    if hc.turno_fecha:
+        return hc.turno_fecha not in guardias_vigentes(hc.hospital, ahora)
+    _, duracion = horario(hc.hospital)
+    ref = hc.atencion_at or hc.llegada_at
+    return bool(ref and ahora - ref > timedelta(hours=duracion))
 
 
 def puede_eliminar_historia(u) -> bool:

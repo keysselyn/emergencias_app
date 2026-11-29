@@ -1,0 +1,113 @@
+{% extends "base.html" %}
+{% block title %}Historias por médico{% endblock %}
+
+{% block content %}
+<style>
+  .fila-med { cursor: pointer; }
+  .fila-med.sel { background: var(--bs-primary-bg-subtle); }
+  .num { font-variant-numeric: tabular-nums; font-weight: 600; }
+</style>
+
+<div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+  <div>
+    <h4 class="mb-0"><i class="bi bi-people me-1"></i> {{ 'Mis historias clínicas' if solo_mio else 'Historias clínicas por médico' }}</h4>
+    <div class="text-muted small">Pendientes: todas las que faltan por firmar · Completadas: firmadas en {{ MESES[mes-1]|lower }} {{ anio }}</div>
+  </div>
+  <form class="d-flex gap-2" method="get">
+    {% if sel is not none %}<input type="hidden" name="medico" value="{{ sel }}">{% endif %}
+    <select name="mes" class="form-select form-select-sm" onchange="this.form.submit()">
+      {% for m in MESES %}<option value="{{ loop.index }}" {% if loop.index == mes %}selected{% endif %}>{{ m }}</option>{% endfor %}
+    </select>
+    <input name="anio" type="number" class="form-control form-control-sm" style="width: 6rem" value="{{ anio }}" onchange="this.form.submit()">
+    <a href="{{ url_for('hc.tablero') }}" class="btn btn-sm btn-outline-secondary">Sala</a>
+  </form>
+</div>
+
+{% if not solo_mio %}
+<div class="row g-2 mb-3">
+  {% for label, val, color in [('Pendientes de firma', totales.pendientes, 'warning'), ('De guardias anteriores', total_atrasadas, 'danger'), ('Devueltas para corrección', totales.devueltas, 'danger'), ('Completadas en el mes', totales.firmadas, 'success')] %}
+  <div class="col-6 col-md-3">
+    <div class="card h-100"><div class="card-body py-2">
+      <div class="small text-muted">{{ label }}</div>
+      <div class="fs-4 num text-{{ color if val else 'body' }}">{{ val }}</div>
+    </div></div>
+  </div>
+  {% endfor %}
+</div>
+
+<div class="card mb-3">
+  <div class="table-responsive">
+    <table class="table table-hover align-middle mb-0">
+      <thead><tr class="small text-muted">
+        <th>Médico</th><th class="text-center">Pendientes</th><th class="text-center">Guardia anterior</th>
+        <th class="text-center">Devueltas</th><th class="text-center">Completadas</th>
+      </tr></thead>
+      <tbody>
+      {% for f in lista %}
+        {% set k = f.medico.id if f.medico else 0 %}
+        <tr class="fila-med {% if sel == k %}sel{% endif %}" onclick="location.href='{{ url_for('hc.panel_medicos', medico=k, mes=mes, anio=anio) }}'">
+          <td>{{ f.nombre }}</td>
+          <td class="text-center num {% if f.pendientes %}text-warning-emphasis{% endif %}">{{ f.pendientes|length }}</td>
+          <td class="text-center num {% if f.atrasadas %}text-danger{% else %}text-muted{% endif %}">{{ f.atrasadas }}</td>
+          <td class="text-center num {% if f.devueltas %}text-danger{% else %}text-muted{% endif %}">{{ f.devueltas|length }}</td>
+          <td class="text-center num text-success">{{ f.firmadas|length }}</td>
+        </tr>
+      {% else %}
+        <tr><td colspan="5" class="text-muted text-center py-4">No hay médicos ni historias en este período.</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endif %}
+
+{% macro item(h) %}
+  {% set p = PRIORIDADES.get(h.prioridad) %}
+  <a href="{{ url_for('hc.atender' if solo_mio and h.estado != 'firmada' else 'hc.ver', hc_id=h.id) }}"
+     class="list-group-item list-group-item-action d-flex align-items-center gap-2">
+    <span class="badge" style="background: {{ p.color if p else '#adb5bd' }}; color: {{ p.texto if p else '#000' }}">{{ p.label if p else '—' }}</span>
+    <div class="flex-grow-1 min-w-0">
+      <div class="fw-semibold text-truncate">{{ h.paciente_nombre }}</div>
+      <div class="small text-muted">
+        Llegó {{ h.llegada_at.strftime('%d/%m %I:%M %p').lower() }}
+        {% if h.turno_fecha %}· guardia del {{ h.turno_fecha.strftime('%d/%m') }}{% endif %}
+        {% if h.firmado_at %}· firmada {{ h.firmado_at.strftime('%d/%m %I:%M %p').lower() }}{% endif %}
+      </div>
+      <div class="d-flex flex-wrap gap-1 mt-1">
+        {% if h.estado == 'espera' %}<span class="badge text-bg-secondary">Sin anotar</span>
+        {% elif h.estado == 'atencion' %}<span class="badge text-bg-warning">Sin firmar</span>
+        {% elif h.estado == 'correccion' %}<span class="badge text-bg-danger">Devuelta</span>{% endif %}
+        {% if atrasada(h) %}<span class="badge text-bg-danger">Guardia anterior</span>{% endif %}
+      </div>
+    </div>
+  </a>
+{% endmacro %}
+
+{% if detalle %}
+<div class="card">
+  <div class="card-header fw-semibold">{{ detalle.nombre }}</div>
+  <div class="card-body">
+    <ul class="nav nav-tabs mb-2" role="tablist">
+      <li class="nav-item"><button class="nav-link active" data-bs-toggle="tab" data-bs-target="#t-pend" type="button">Pendientes <span class="badge text-bg-warning">{{ detalle.pendientes|length + detalle.devueltas|length }}</span></button></li>
+      <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#t-comp" type="button">Completadas <span class="badge text-bg-success">{{ detalle.firmadas|length }}</span></button></li>
+    </ul>
+    <div class="tab-content">
+      <div class="tab-pane fade show active" id="t-pend">
+        <div class="list-group list-group-flush">
+          {% for h in detalle.devueltas %}{{ item(h) }}{% endfor %}
+          {% for h in detalle.pendientes %}{{ item(h) }}{% endfor %}
+          {% if not detalle.pendientes and not detalle.devueltas %}<div class="text-muted small py-3 text-center">Sin historias pendientes.</div>{% endif %}
+        </div>
+      </div>
+      <div class="tab-pane fade" id="t-comp">
+        <div class="list-group list-group-flush">
+          {% for h in detalle.firmadas %}{{ item(h) }}{% else %}<div class="text-muted small py-3 text-center">Ninguna firmada en {{ MESES[mes-1]|lower }} {{ anio }}.</div>{% endfor %}
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+{% elif not solo_mio %}
+  <div class="text-muted small text-center">Toque un médico para ver sus historias.</div>
+{% endif %}
+{% endblock %}

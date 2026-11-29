@@ -155,7 +155,7 @@
                             {% if celda.medicos %}
                             <div class="small">
                                 {% for m in celda.medicos %}
-                                <div class="badge bg-primary-subtle text-primary mb-1 w-100 text-start">
+                                <div class="badge bg-primary-subtle text-primary mb-1 w-100 text-start {% if m.id in celda.cedidos %}text-decoration-line-through opacity-50{% endif %}">
                                     {% if m.nombre and m.apellido %}
                                     {{ m.nombre }} {{ m.apellido }}
                                     {% elif m.nombre %}
@@ -169,6 +169,12 @@
                             {% else %}
                             <span class="text-muted small">Sin guardia</span>
                             {% endif %}
+                            {% for c in celda.cambios %}
+                            <div class="badge bg-warning-subtle text-warning-emphasis w-100 text-start" title="{{ c.motivo or '' }}">
+                                <i class="bi bi-arrow-left-right"></i>
+                                {{ (c.medico.nombre ~ ' ' ~ (c.medico.apellido or '')) if c.medico.nombre else c.medico.username }}
+                            </div>
+                            {% endfor %}
 
                         </td>
                         {% endif %}
@@ -266,6 +272,9 @@
                 </div>
             </div>
         </div>
+
+        {% set volver = url_for('guardias_calendario', mes=mes, anio=anio) ~ '#cambios' %}
+        {% include '_cambios_guardia.html' %}
 
     </div>
 </div>

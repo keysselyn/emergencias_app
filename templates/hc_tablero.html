@@ -22,6 +22,14 @@
     </div>
   </div>
   <div class="d-flex flex-wrap gap-2">
+  {% if p_panel %}
+  <a href="{{ url_for('hc.cambios') }}" class="btn btn-outline-primary">
+    <i class="bi bi-arrow-left-right me-1"></i> Cambios de guardia
+  </a>
+  <a href="{{ url_for('hc.panel_medicos') }}" class="btn btn-outline-primary">
+    <i class="bi bi-people me-1"></i> {{ 'Mis historias' if es_medico else 'Por médico' }}
+  </a>
+  {% endif %}
   {% if puede_sns %}
   <a href="{{ url_for('sns.lista') }}" class="btn btn-outline-primary">
     <i class="bi bi-cloud-upload me-1"></i> Indicadores SNS
@@ -35,6 +43,31 @@
   </div>
 </div>
 
+{# ───── Historias sin firmar de guardias anteriores ───── #}
+{% if atrasadas %}
+<div class="alert alert-warning">
+  <div class="fw-semibold mb-1">
+    <i class="bi bi-exclamation-triangle me-1"></i>
+    {% if es_medico %}
+      Tiene {{ atrasadas|length }} historia{{ 's' if atrasadas|length > 1 }} sin firmar de guardias anteriores. Le corresponde completarla{{ 's' if atrasadas|length > 1 }} y firmarla{{ 's' if atrasadas|length > 1 }}.
+    {% else %}
+      {{ atrasadas|length }} historia{{ 's' if atrasadas|length > 1 }} sin firmar de guardias anteriores.
+    {% endif %}
+  </div>
+  <ul class="mb-0 small">
+    {% for h in atrasadas %}
+      <li>
+        <a class="alert-link" href="{{ url_for('hc.atender' if es_medico else 'hc.ver', hc_id=h.id) }}">{{ h.paciente_nombre }}</a>
+        — llegó {{ h.llegada_at.strftime('%d/%m %I:%M %p').lower() }}{% if h.turno_fecha %} · guardia del {{ h.turno_fecha.strftime('%d/%m') }}{% endif %}
+        {% if not es_medico and h.medico %} · a cargo de {{ nombre_usuario(h.medico) }}{% endif %}
+        {% if h.estado == 'correccion' %} · <span class="text-danger">devuelta para corrección</span>{% endif %}
+      </li>
+    {% endfor %}
+  </ul>
+  {% if p_reasignar and not es_medico %}<div class="small mt-1">Ábrala para pasarla a otro médico si el responsable no puede completarla.</div>{% endif %}
+</div>
+{% endif %}
+
 {# ───── Turno de guardia ───── #}
 {% if es_medico %}
   {% if en_turno %}
@@ -47,7 +80,7 @@
       <div class="fw-semibold mb-1"><i class="bi bi-calendar-x me-1"></i>
         Usted no aparece de turno en la guardia del {{ dia_guardia.strftime('%d/%m/%Y') }} ({{ horario_guardia }}).</div>
       <div class="small mb-2">
-        De turno según el calendario:
+        De turno:
         {% for m in medicos_turno %}<strong>{{ nombre_usuario(m) }}</strong>{% if not loop.last %}, {% endif %}{% else %}<em>nadie programado</em>{% endfor %}.
         Si usted cubre la guardia, regístrelo (queda en auditoría).
       </div>
@@ -97,7 +130,8 @@
           {% if h.estado != 'correccion' %}
           · <span class="espera-min {% if mins > 60 %}text-danger fw-semibold{% endif %}">{{ mins // 60 }}h {{ '%02d' % (mins % 60) }}m</span>
           {% endif %}
-          {% if h.medico and h.estado != 'espera' %} · <i class="bi bi-person-badge"></i> {{ nombre_usuario(h.medico) }}{% endif %}
+          {% if h.medico %} · <i class="bi bi-person-badge"></i> {{ nombre_usuario(h.medico) }}{% endif %}
+          {% if atrasada(h) %} · <span class="badge text-bg-warning">Guardia anterior</span>{% endif %}
         </div>
       </div>
       <div class="d-flex gap-1 flex-shrink-0 acciones">

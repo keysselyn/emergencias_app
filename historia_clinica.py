@@ -20,7 +20,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-from datetime import datetime, date
+from datetime import datetime, date, timedelta
 from functools import wraps
 from io import BytesIO
 
@@ -47,6 +47,7 @@ from models import (
     HistoriaClinicaAudit,
     HistoriaClinicaComentario,
     HistoriaClinicaVersion,
+    User,
     now_local_naive,
 )
 
@@ -450,6 +451,14 @@ def tablero():
 
     hospital_turno = current_user.hospital
     dia = P.dia_de_guardia(None, hospital_turno)
+    ahora_t = now_local_naive()
+    atrasadas = [h for h in abiertas if P.historia_atrasada(h, ahora_t)]
+    if P.es_medico(current_user):
+        atrasadas_aviso = [h for h in atrasadas if h.medico_id == current_user.id]
+    elif P.puede_reasignar(current_user):
+        atrasadas_aviso = atrasadas
+    else:
+        atrasadas_aviso = []
     return render_template(
         "hc_tablero.html",
         en_espera=en_espera,
@@ -470,9 +479,86 @@ def tablero():
         en_turno=P.en_turno(current_user),
         puede_llenar=lambda h: P.puede_llenar(current_user, h),
         dia_guardia=dia,
-        medicos_turno=P.medicos_de_calendario(hospital_turno, dia),
+        medicos_turno=P.medicos_efectivos(hospital_turno, dia),
         sustituciones=P.sustituciones_del_dia(hospital_turno, dia),
         horario_guardia=P.horario_texto(hospital_turno),
+        atrasadas=atrasadas_aviso,
+        atrasada=lambda h: h in atrasadas,
+        p_reasignar=P.puede_reasignar(current_user),
+        p_panel=P.ve_panel_medicos(current_user),
+    )
+
+
+@bp.route("/medicos")
+@login_required
+def panel_medicos():
+    """Historias clínicas por médico: pendientes (sin firmar) y completadas."""
+    if not P.ve_panel_medicos(current_user):
+        return _denegar("Su rol no tiene acceso a este panel.")
+    solo_mio = P.es_medico(current_user) and not (
+        P.rol(current_user) in P.SUPERVISION or current_user.is_admin or current_user.is_hospital_admin)
+    hospital = current_user.hospital
+    if current_user.is_admin and request.args.get("hospital"):
+        hospital = request.args.get("hospital")
+    hoy = now_local_naive().date()
+    try:
+        anio = int(request.args.get("anio") or hoy.year)
+        mes = int(request.args.get("mes") or hoy.month)
+        desde = date(anio, mes, 1)
+    except ValueError:
+        anio, mes, desde = hoy.year, hoy.month, date(hoy.year, hoy.month, 1)
+    hasta = date(anio + (mes == 12), mes % 12 + 1, 1)
+
+    base = HistoriaClinica.query
+    if hospital:
+        base = base.filter(HistoriaClinica.hospital == hospital)
+    if solo_mio:
+        base = base.filter(HistoriaClinica.medico_id == current_user.id)
+    abiertas = base.filter(HistoriaClinica.estado != "firmada").all()
+    firmadas = base.filter(
+        HistoriaClinica.estado == "firmada",
+        HistoriaClinica.firmado_at >= datetime.combine(desde, datetime.min.time()),
+        HistoriaClinica.firmado_at < datetime.combine(hasta, datetime.min.time()),
+    ).all()
+
+    ahora = now_local_naive()
+    filas = {}
+
+    def fila(m):
+        k = m.id if m else 0
+        if k not in filas:
+            filas[k] = {"medico": m, "nombre": _nombre_usuario(m) if m else "Sin médico asignado",
+                        "pendientes": [], "devueltas": [], "atrasadas": 0, "firmadas": []}
+        return filas[k]
+
+    if not solo_mio and hospital:
+        for m in User.query.filter(User.rol == "medico", User.hospital == hospital).all():
+            fila(m)
+    elif solo_mio:
+        fila(current_user)
+    for h in abiertas:
+        f = fila(h.medico)
+        (f["devueltas"] if h.estado == "correccion" else f["pendientes"]).append(h)
+        if P.historia_atrasada(h, ahora):
+            f["atrasadas"] += 1
+    for h in firmadas:
+        fila(h.medico)["firmadas"].append(h)
+    lista = sorted(filas.values(), key=lambda f: (-(len(f["pendientes"]) + len(f["devueltas"])), f["nombre"]))
+
+    sel = request.args.get("medico", type=int)
+    detalle = filas.get(sel) if sel is not None else (lista[0] if solo_mio and lista else None)
+    if detalle:
+        for k in ("pendientes", "devueltas"):
+            detalle[k].sort(key=lambda h: h.llegada_at)
+        detalle["firmadas"].sort(key=lambda h: h.firmado_at, reverse=True)
+    return render_template(
+        "hc_medicos.html", lista=lista, detalle=detalle, sel=sel, anio=anio, mes=mes,
+        solo_mio=solo_mio, PRIORIDADES=PRIORIDADES, atrasada=lambda h: P.historia_atrasada(h, ahora),
+        nombre_usuario=_nombre_usuario, hospital=hospital,
+        totales={k: sum(len(f[k]) for f in lista) for k in ("pendientes", "devueltas", "firmadas")},
+        total_atrasadas=sum(f["atrasadas"] for f in lista),
+        MESES=["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto",
+               "Septiembre", "Octubre", "Noviembre", "Diciembre"],
     )
 
 
@@ -504,9 +590,142 @@ def sustituir():
             motivo=motivo or None,
         )
     )
+    movidas = 0
+    if sustituye_a:
+        movidas = _mover_historias(current_user.hospital, dia, sustituye_a, current_user.id,
+                                   "sustitución de guardia")
     db.session.commit()
-    flash(f"Registrado: usted cubre la guardia del {dia:%d/%m/%Y}.", "success")
+    flash(f"Registrado: usted cubre la guardia del {dia:%d/%m/%Y}."
+          + (f" {movidas} paciente(s) de esa guardia quedan a su cargo." if movidas else ""), "success")
     return redirect(url_for("hc.tablero"))
+
+
+def _mover_historias(hospital, dia, de_id, a_id, motivo) -> int:
+    """Pacientes sin firmar de esa guardia que eran de `de_id` pasan a `a_id`."""
+    anterior, nuevo = db.session.get(User, de_id), db.session.get(User, a_id)
+    n = 0
+    for h in HistoriaClinica.query.filter(
+        HistoriaClinica.hospital == hospital,
+        HistoriaClinica.turno_fecha == dia,
+        HistoriaClinica.medico_id == de_id,
+        HistoriaClinica.estado.in_(["espera", "atencion"]),
+    ).all():
+        h.medico_id = a_id
+        _audit(h, "reasignacion", f"De {_nombre_usuario(anterior)} a {_nombre_usuario(nuevo)} por {motivo}")
+        n += 1
+    return n
+
+
+# ----------------------------------------------------------------------
+#   Cambios de guardia entre médicos (registrados con antelación)
+# ----------------------------------------------------------------------
+@bp.route("/turno/cambios")
+@login_required
+def cambios():
+    """Cambios de guardia próximos: los médicos registran los suyos."""
+    if not P.ve_panel_medicos(current_user):
+        return _denegar("Su rol no tiene acceso a los cambios de guardia.")
+    hospital = current_user.hospital
+    hoy = P.dia_de_guardia(None, hospital)
+    filas = (GuardiaSustitucion.query
+             .filter(GuardiaSustitucion.hospital == hospital,
+                     GuardiaSustitucion.fecha >= hoy - timedelta(days=7))
+             .order_by(GuardiaSustitucion.fecha).all())
+    grupos = {}
+    for f in filas:
+        grupos.setdefault(f.cambio_id or f"s{f.id}", []).append(f)
+    implicados = lambda g: {x.medico_id for x in g} | {x.sustituye_a_id for x in g}  # noqa: E731
+    return render_template(
+        "hc_cambios.html",
+        cambios=list(grupos.items()),
+        medicos=User.query.filter(User.rol == "medico", User.hospital == hospital)
+        .order_by(User.nombre, User.apellido).all(),
+        hoy_guardia=hoy,
+        volver=url_for("hc.cambios"),
+        puede_registrar=P.modulos_total(current_user) or P.es_medico(current_user),
+        puede_cambio=lambda g: P.modulos_total(current_user)
+        or (P.es_medico(current_user) and current_user.id in implicados(g)),
+    )
+
+
+@bp.route("/turno/cambio", methods=["POST"])
+@login_required
+def cambio_guardia():
+    """El médico A cede su guardia del día X al médico B y, si es un cambio,
+    A hace la guardia del día Y de B. Lo registra el gerente/administrador o
+    uno de los dos médicos. Queda en auditoría."""
+    volver = request.form.get("volver") or url_for("hc.cambios")
+    hospital = current_user.hospital
+    if not hospital:
+        return _denegar("Su usuario no tiene hospital asignado.", volver)
+    try:
+        a_id = int(request.form.get("medico_a") or 0)
+        b_id = int(request.form.get("medico_b") or 0)
+        fecha_a = datetime.strptime(request.form.get("fecha_a") or "", "%Y-%m-%d").date()
+        fb = request.form.get("fecha_b") or ""
+        fecha_b = datetime.strptime(fb, "%Y-%m-%d").date() if fb else None
+    except ValueError:
+        return _denegar("Revise los médicos y las fechas del cambio.", volver)
+    if not (P.modulos_total(current_user) or (P.es_medico(current_user) and current_user.id in (a_id, b_id))):
+        return _denegar("Sólo el gerente o uno de los médicos del cambio puede registrarlo.", volver)
+    a, b = db.session.get(User, a_id), db.session.get(User, b_id)
+    if not a or not b or a.id == b.id or not P.es_medico(a) or not P.es_medico(b)             or a.hospital != hospital or b.hospital != hospital:
+        return _denegar("Seleccione dos médicos distintos de este hospital.", volver)
+    hoy = P.dia_de_guardia(None, hospital)
+    if fecha_a < hoy or (fecha_b and fecha_b < hoy):
+        return _denegar("No se pueden cambiar guardias que ya pasaron.", volver)
+    if fecha_b and fecha_b == fecha_a:
+        return _denegar("Las dos fechas del cambio deben ser distintas.", volver)
+
+    def valida(quien, otro, dia):
+        if not any(m.id == quien.id for m in P.medicos_efectivos(hospital, dia)):
+            return f"{_nombre_usuario(quien)} no tiene guardia el {dia:%d/%m/%Y}."
+        if any(m.id == otro.id for m in P.medicos_efectivos(hospital, dia)):
+            return f"{_nombre_usuario(otro)} ya está de guardia el {dia:%d/%m/%Y}."
+        return None
+
+    error = valida(a, b, fecha_a) or (fecha_b and valida(b, a, fecha_b))
+    if error:
+        return _denegar(error, volver)
+    motivo = (request.form.get("motivo") or "").strip()[:150]
+    import uuid
+    grupo = uuid.uuid4().hex
+    texto = "Cambio de guardia" + (f": {motivo}" if motivo else "")
+    pares = [(fecha_a, b, a)] + ([(fecha_b, a, b)] if fecha_b else [])
+    movidas = 0
+    for dia, cubre, cede in pares:
+        db.session.add(GuardiaSustitucion(
+            hospital=hospital, fecha=dia, medico_id=cubre.id, sustituye_a_id=cede.id,
+            motivo=texto, registrado_por_id=current_user.id, cambio_id=grupo))
+        movidas += _mover_historias(hospital, dia, cede.id, cubre.id, "cambio de guardia")
+    db.session.commit()
+    current_app.logger.info("Cambio de guardia %s registrado por %s", grupo, current_user.username)
+    resumen = f"{_nombre_usuario(b)} hace la guardia del {fecha_a:%d/%m} de {_nombre_usuario(a)}"
+    if fecha_b:
+        resumen += f" y {_nombre_usuario(a)} la del {fecha_b:%d/%m} de {_nombre_usuario(b)}"
+    flash("Cambio registrado: " + resumen + "." + (f" {movidas} paciente(s) reasignados." if movidas else ""), "success")
+    return redirect(volver)
+
+
+@bp.route("/turno/cambio/<grupo>/anular", methods=["POST"])
+@login_required
+def anular_cambio(grupo):
+    volver = request.form.get("volver") or url_for("hc.cambios")
+    filas = GuardiaSustitucion.query.filter_by(cambio_id=grupo, hospital=current_user.hospital).all()
+    if not filas:
+        return _denegar("Ese cambio no existe.", volver)
+    implicados = {f.medico_id for f in filas} | {f.sustituye_a_id for f in filas}
+    if not (P.modulos_total(current_user) or (P.es_medico(current_user) and current_user.id in implicados)):
+        return _denegar("Sólo el gerente o uno de los médicos del cambio puede anularlo.", volver)
+    hoy = P.dia_de_guardia(None, current_user.hospital)
+    if any(f.fecha < hoy for f in filas):
+        return _denegar("Ese cambio ya se cumplió (o está en curso); no se puede anular.", volver)
+    for f in filas:
+        _mover_historias(f.hospital, f.fecha, f.medico_id, f.sustituye_a_id, "anulación de cambio de guardia")
+        db.session.delete(f)
+    db.session.commit()
+    flash("Cambio de guardia anulado.", "success")
+    return redirect(volver)
 
 
 @bp.route("/nuevo", methods=["GET", "POST"])
@@ -541,7 +760,15 @@ def nuevo():
         db.session.flush()
         if not hc.expediente:
             hc.expediente = f"EM-{hc.llegada_at:%y}-{hc.id:06d}"
-        _audit(hc, "admision", f"Prioridad {PRIORIDADES[hc.prioridad]['label']}")
+        detalle = f"Prioridad {PRIORIDADES[hc.prioridad]['label']}"
+        # El paciente es del médico de la guardia en que llegó, lo anote o no
+        dia = P.dia_de_guardia(hc.llegada_at, hospital)
+        med = P.medico_de_guardia(hospital, dia)
+        hc.turno_fecha = dia
+        if med:
+            hc.medico_id = med.id
+            detalle += f". Médico de guardia: {_nombre_usuario(med)}"
+        _audit(hc, "admision", detalle)
         db.session.commit()
         flash(f"Paciente {hc.paciente_nombre} registrado en la cola de emergencia.", "success")
         if request.form.get("accion") == "otro":
@@ -595,16 +822,17 @@ def atender(hc_id):
     """Pantalla del médico de turno (o del médico que corrige su historia)."""
     hc = _get_hc_or_404(hc_id)
     if not P.puede_llenar(current_user, hc):
-        if P.es_medico(current_user) and hc.estado == "atencion" and hc.medico_id \
-                and hc.medico_id != current_user.id and P.en_turno(current_user, hc.hospital):
+        if P.es_medico(current_user) and hc.medico_id and hc.medico_id != current_user.id \
+                and hc.estado != "firmada":
             flash(
-                f"Este paciente lo atiende {_nombre_usuario(hc.medico)}, que sigue de turno. "
-                "La historia queda a su nombre.",
+                f"Esta historia está a cargo de {_nombre_usuario(hc.medico)}. Cada médico "
+                "completa las historias de su servicio; para pasarla a otro médico, "
+                "pídaselo al gerente de emergencias o a auditoría.",
                 "warning",
             )
         elif P.es_medico(current_user) and hc.estado != "firmada":
             flash(
-                "Sólo el médico de turno puede llenar la historia. Si usted cubre la "
+                "Sólo el médico de turno puede tomar este paciente. Si usted cubre la "
                 "guardia, regístrelo en «Cubro la guardia de hoy».",
                 "warning",
             )
@@ -618,14 +846,11 @@ def atender(hc_id):
         if hc.estado == "espera":
             hc.estado = "atencion"
             hc.atencion_at = now_local_naive()
-            hc.medico_id = current_user.id
-            hc.turno_fecha = P.guardia_actual_de(current_user, hc.hospital)
+            if not hc.medico_id:
+                hc.medico_id = current_user.id
+                hc.turno_fecha = P.guardia_actual_de(current_user, hc.hospital) or hc.turno_fecha
             _audit(hc, "inicio_atencion", _texto_guardia(hc.turno_fecha))
             db.session.commit()
-        elif P.es_traspaso(current_user, hc):
-            _traspasar(hc)
-            db.session.commit()
-            flash("Usted tomó este paciente en el cambio de guardia; queda a su nombre.", "info")
         d = _datos(hc)
         return render_template(
             "hc_medico.html", hc=hc, d=d, gcs_total=_gcs_total(d),
@@ -640,8 +865,6 @@ def atender(hc_id):
     if hc.estado == "espera":
         hc.estado = "atencion"
         hc.atencion_at = now_local_naive()
-    if P.es_traspaso(current_user, hc):
-        _traspasar(hc)
     if not hc.medico_id:
         hc.medico_id = current_user.id
     if hc.turno_fecha is None and hc.medico_id == current_user.id:
@@ -666,13 +889,35 @@ def _texto_guardia(dia) -> str:
     return f"Guardia del {dia:%d/%m/%Y}" if dia else ""
 
 
-def _traspasar(hc: HistoriaClinica) -> None:
-    """Cambio de guardia: la historia en atención pasa al médico de turno actual."""
+@bp.route("/<int:hc_id>/reasignar", methods=["POST"])
+@login_required
+def reasignar(hc_id):
+    """Gerente o auditoría pasan una historia sin firmar a otro médico."""
+    hc = _get_hc_or_404(hc_id)
+    destino = url_for("hc.ver", hc_id=hc.id)
+    if not P.puede_reasignar(current_user):
+        return _denegar("Sólo el gerente de emergencias o auditoría pueden pasar la historia a otro médico.", destino)
+    if hc.estado == "firmada":
+        return _denegar("La historia ya está firmada; no se puede reasignar.", destino)
+    motivo = (request.form.get("motivo") or "").strip()
+    nuevo = db.session.get(User, request.form.get("medico_id", type=int) or 0)
+    if not nuevo or not P.es_medico(nuevo) or (nuevo.hospital and nuevo.hospital != hc.hospital):
+        return _denegar("Seleccione un médico de este hospital.", destino)
+    if not motivo:
+        return _denegar("Indique el motivo para pasar la historia a otro médico.", destino)
+    if nuevo.id == hc.medico_id:
+        return _denegar("La historia ya está a cargo de ese médico.", destino)
     anterior = _nombre_usuario(hc.medico) if hc.medico else "—"
-    hc.medico_id = current_user.id
-    hc.turno_fecha = P.guardia_actual_de(current_user, hc.hospital)
-    _audit(hc, "traspaso_guardia",
-           f"De {anterior} a {_nombre_usuario(current_user)}. {_texto_guardia(hc.turno_fecha)}")
+    hc.medico_id = nuevo.id
+    hc.turno_fecha = P.guardia_actual_de(nuevo, hc.hospital) or hc.turno_fecha
+    if hc.estado == "espera":
+        hc.estado, hc.atencion_at = "atencion", now_local_naive()
+    hc.updated_at = now_local_naive()
+    _audit(hc, "reasignacion",
+           f"De {anterior} a {_nombre_usuario(nuevo)} por {_nombre_usuario(current_user)}. Motivo: {motivo}")
+    db.session.commit()
+    flash(f"La historia quedó a cargo de {_nombre_usuario(nuevo)}.", "success")
+    return redirect(destino)
 
 
 @bp.route("/<int:hc_id>/eliminar", methods=["POST"])
@@ -769,6 +1014,13 @@ def ver(hc_id):
         p_comentar=P.puede_comentar(current_user),
         p_admision=P.puede_admision(current_user),
         p_eliminar=P.puede_eliminar_historia(current_user),
+        p_reasignar=P.puede_reasignar(current_user) and hc.estado != "firmada",
+        medicos_hosp=(
+            User.query.filter(User.rol == "medico", User.hospital == hc.hospital)
+            .order_by(User.nombre, User.apellido).all()
+            if P.puede_reasignar(current_user) and hc.estado != "firmada" else []
+        ),
+        atrasada=P.historia_atrasada(hc),
         texto_guardia=_texto_guardia(hc.turno_fecha),
         abrir_firma=request.args.get("firmar") == "1",
         nombre_usuario=_nombre_usuario,

@@ -618,6 +618,10 @@ class GuardiaSustitucion(db.Model):
     sustituye_a = db.relationship("User", foreign_keys=[sustituye_a_id])
     motivo = db.Column(db.String(255), nullable=True)
     created_at = db.Column(db.DateTime, nullable=False, default=now_local_naive)
+    # Cambio de guardia registrado con antelación (quién lo registró y su pareja)
+    registrado_por_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=True)
+    registrado_por = db.relationship("User", foreign_keys=[registrado_por_id])
+    cambio_id = db.Column(db.String(32), nullable=True, index=True)
 
     __table_args__ = (
         db.UniqueConstraint("hospital", "fecha", "medico_id", name="uq_sustitucion_dia_medico"),

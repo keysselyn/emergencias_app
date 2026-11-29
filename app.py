@@ -84,6 +84,7 @@ from models import (
     GuardiaEmergencia,
     Internamiento,
     GuardiaCalendarioMensual,
+    GuardiaSustitucion,
 )
 
 logger = logging.getLogger(__name__)
@@ -2760,10 +2761,43 @@ def guardias_calendario():
             )
         semanas.append(fila)
 
+    # Cambios de guardia / sustituciones del mes (para mostrarlos en el calendario)
+    import datetime as _dt
+    ini_mes = _dt.date(anio, mes, 1)
+    fin_mes = _dt.date(anio + (mes == 12), mes % 12 + 1, 1)
+    sust_mes = (
+        GuardiaSustitucion.query.filter(
+            GuardiaSustitucion.hospital == hospital,
+            GuardiaSustitucion.fecha >= ini_mes,
+            GuardiaSustitucion.fecha < fin_mes,
+        ).order_by(GuardiaSustitucion.fecha).all()
+    )
+    cambios_por_dia = {}
+    for s_ in sust_mes:
+        cambios_por_dia.setdefault(s_.fecha, []).append(s_)
+    for fila_ in semanas:
+        for celda in fila_:
+            if celda:
+                cs = cambios_por_dia.get(celda["fecha"], [])
+                celda["cambios"] = cs
+                fuera = {c.sustituye_a_id for c in cs if c.sustituye_a_id}
+                celda["cedidos"] = fuera
+    grupos = {}
+    for s_ in sust_mes:
+        grupos.setdefault(s_.cambio_id or f"s{s_.id}", []).append(s_)
+    hoy_guardia = P.dia_de_guardia(None, hospital)
+
     return render_template(
         "guardias_calendario.html",
         semanas=semanas,
         medicos=medicos,
+        cambios=list(grupos.items()),
+        hoy_guardia=hoy_guardia,
+        puede_cambio=lambda grupo: (
+            P.modulos_total(current_user)
+            or (P.es_medico(current_user) and current_user.id in
+                ({x.medico_id for x in grupo} | {x.sustituye_a_id for x in grupo}))
+        ),
         asignaciones={f.medico_id: f for f in filas},
         color_map=color_map,
         guardias_por_medico=guardias_por_medico,

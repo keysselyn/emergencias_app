@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block title %}Cambios de guardia{% endblock %}
+{% block content %}
+<div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+  <div>
+    <h4 class="mb-0"><i class="bi bi-arrow-left-right me-1"></i> Cambios de guardia</h4>
+    <div class="text-muted small">Guardia actual: {{ hoy_guardia.strftime('%d/%m/%Y') }}</div>
+  </div>
+  <a href="{{ url_for('hc.tablero') }}" class="btn btn-sm btn-outline-secondary">Sala</a>
+</div>
+{% include '_cambios_guardia.html' %}
+{% endblock %}
