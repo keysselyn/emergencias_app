@@ -6,11 +6,18 @@
   .hc-card { border-left: 8px solid var(--prio, #adb5bd); border-radius: 14px; }
   .prio-badge { display:inline-flex; align-items:center; justify-content:center;
     min-width: 2.4rem; height: 2.4rem; border-radius: 10px; font-weight: 700; font-size: 1.05rem; }
-  .espera-min { font-variant-numeric: tabular-nums; }
+  .espera-min, .num { font-variant-numeric: tabular-nums; }
+  .num { font-weight: 600; }
+  .chips { overflow-x: auto; flex-wrap: nowrap; padding-bottom: 2px; scrollbar-width: thin; }
+  .chips .btn { white-space: nowrap; }
+  .buscar { max-width: 22rem; }
+  @media (max-width: 576px) { .totales .small { font-size: .7rem; } .totales .fs-4 { font-size: 1.25rem !important; } }
+  @media (min-width: 768px) { .chips { flex-wrap: wrap; } }
   @media (max-width: 576px) {
     .hc-card .card-body { flex-wrap: wrap; row-gap: .5rem; }
     .hc-card .card-body > .flex-grow-1 { flex-basis: calc(100% - 4rem); }
     .hc-card .acciones { width: 100%; justify-content: flex-end; }
+    .buscar { max-width: none; width: 100%; }
   }
 </style>
 
@@ -114,6 +121,90 @@
 </div>
 {% endif %}
 
+{# ───── Filtros: día de guardia, búsqueda ───── #}
+<form method="get" class="card mb-2" id="filtros">
+  <div class="card-body py-2 d-flex flex-wrap align-items-center gap-2">
+    <input type="hidden" name="vista" value="{{ vista }}">
+    {% if f_ars %}<input type="hidden" name="ars" value="{{ f_ars }}">{% endif %}
+    {% if f_hospital %}<input type="hidden" name="hospital" value="{{ f_hospital }}">{% endif %}
+    <div class="input-group input-group-sm w-auto flex-nowrap">
+      <a class="btn btn-outline-secondary" href="{{ enlace(dia=dia_anterior.isoformat()) }}" title="Guardia anterior"><i class="bi bi-chevron-left"></i></a>
+      <input type="date" name="dia" value="{{ f_dia.isoformat() }}" max="{{ dia_guardia.isoformat() }}" class="form-control" style="max-width: 9.5rem" onchange="this.form.submit()">
+      {% if puede_siguiente %}
+      <a class="btn btn-outline-secondary" href="{{ enlace(dia=dia_siguiente.isoformat()) }}" title="Guardia siguiente"><i class="bi bi-chevron-right"></i></a>
+      {% else %}
+      <span class="btn btn-outline-secondary disabled"><i class="bi bi-chevron-right"></i></span>
+      {% endif %}
+    </div>
+    {% if not es_dia_actual %}
+      <a class="btn btn-sm btn-primary" href="{{ enlace(dia=dia_guardia.isoformat()) }}"><i class="bi bi-arrow-counterclockwise me-1"></i>Guardia actual</a>
+    {% endif %}
+    <div class="small text-muted me-auto">
+      <strong class="text-body">{{ 'Guardia actual' if es_dia_actual else 'Guardia' }} del {{ f_dia.strftime('%d/%m/%Y') }}</strong>
+      <span class="d-none d-sm-inline">· {{ desde.strftime('%d/%m %I:%M %p').lower() }} a {{ hasta.strftime('%d/%m %I:%M %p').lower() }}</span>
+    </div>
+    <div class="input-group input-group-sm buscar">
+      <input type="search" name="q" value="{{ buscar }}" class="form-control" placeholder="Buscar nombre, cédula o expediente">
+      <button class="btn btn-outline-primary" title="Buscar"><i class="bi bi-search"></i></button>
+    </div>
+  </div>
+</form>
+
+{# ───── Totales de la guardia ───── #}
+<div class="row g-2 mb-2 totales">
+  {% for label, val, color, icono in [
+      ('Pacientes', totales.pacientes, 'primary', 'people'),
+      ('En espera', totales.espera, 'secondary', 'hourglass-split'),
+      ('En atención', totales.atencion, 'warning', 'heart-pulse'),
+      ('Firmadas', totales.firmadas, 'success', 'check2-circle')] %}
+  <div class="col-3">
+    <div class="card h-100"><div class="card-body py-2 px-2 px-md-3 d-flex align-items-center gap-2">
+      <i class="bi bi-{{ icono }} fs-4 text-{{ color }} d-none d-md-inline"></i>
+      <div>
+        <div class="small text-muted lh-1 text-truncate">{{ label }}</div>
+        <div class="fs-4 num lh-sm">{{ val }}</div>
+      </div>
+    </div></div>
+  </div>
+  {% endfor %}
+</div>
+<div class="d-flex flex-wrap align-items-center gap-1 mb-2 small">
+  <span class="text-muted me-1">Triaje:</span>
+  {% for k, p in PRIORIDADES.items() %}
+    <span class="badge rounded-pill" style="background: {{ p.color }}; color: {{ p.texto }}" title="{{ p.nombre }}">{{ p.label }} · {{ totales.prioridad[k] }}</span>
+  {% endfor %}
+  {% if totales.correccion %}<span class="badge rounded-pill text-bg-danger ms-1">Devueltas · {{ totales.correccion }}</span>{% endif %}
+</div>
+
+{# ───── Aseguradoras (filtro) ───── #}
+{% if ars_lista %}
+<div class="chips d-flex gap-1 mb-2">
+  <a class="btn btn-sm rounded-pill {{ 'btn-primary' if not f_ars else 'btn-outline-secondary' }}" href="{{ enlace(ars=None) }}">
+    Todas <span class="badge text-bg-light">{{ totales.pacientes }}</span></a>
+  {% for k, nombre, n in ars_lista %}
+  <a class="btn btn-sm rounded-pill {{ 'btn-primary' if f_ars == k else 'btn-outline-secondary' }}" href="{{ enlace(ars=k) }}">
+    {{ nombre }} <span class="badge text-bg-light">{{ n }}</span></a>
+  {% endfor %}
+</div>
+{% endif %}
+
+{% if buscar %}
+<div class="alert alert-info py-2 small d-flex flex-wrap align-items-center gap-2">
+  <i class="bi bi-search"></i> Resultados para «{{ buscar }}» en todas las fechas.
+  <a class="alert-link ms-auto" href="{{ enlace(q=None) }}">Quitar búsqueda</a>
+</div>
+{% elif todas %}
+<div class="alert alert-light border py-2 small d-flex flex-wrap align-items-center gap-2">
+  <i class="bi bi-list-ul"></i> Mostrando todas las historias abiertas, de cualquier guardia.
+  <a class="ms-auto" href="{{ enlace(pendientes=None) }}">Sólo esta guardia</a>
+</div>
+{% elif n_fuera_dia %}
+<div class="alert alert-light border py-2 small d-flex flex-wrap align-items-center gap-2">
+  <i class="bi bi-clock-history"></i> {{ n_fuera_dia }} historia{{ 's' if n_fuera_dia > 1 }} abierta{{ 's' if n_fuera_dia > 1 }} de otras guardias no se muestra{{ 'n' if n_fuera_dia > 1 }} aquí.
+  <a class="ms-auto" href="{{ enlace(pendientes='todas', vista='cola') }}">Ver todas</a>
+</div>
+{% endif %}
+
 {% macro tarjeta(h) %}
   {% set p = PRIORIDADES.get(h.prioridad) %}
   {% set mins = ((ahora - h.llegada_at).total_seconds() // 60) | int %}
@@ -124,9 +215,8 @@
       <div class="flex-grow-1 min-w-0">
         <div class="fw-semibold text-truncate">{{ h.paciente_nombre }}</div>
         <div class="small text-muted">
-          Exp. {{ h.expediente or '—' }}
-          {% if h.paciente_documento %} · {{ h.paciente_documento }}{% endif %}
-          · Llegó {{ h.llegada_at.strftime('%I:%M %p').lower() }}
+          Exp. {{ h.expediente or '—' }} · {{ ars_de(h) }}
+          · Llegó {{ h.llegada_at.strftime('%I:%M %p' if es_dia_actual and not todas and not buscar else '%d/%m %I:%M %p').lower() }}
           {% if h.estado != 'correccion' %}
           · <span class="espera-min {% if mins > 60 %}text-danger fw-semibold{% endif %}">{{ mins // 60 }}h {{ '%02d' % (mins % 60) }}m</span>
           {% endif %}
@@ -151,67 +241,96 @@
   </div>
 {% endmacro %}
 
-{% if en_correccion and (p_ver or es_medico) %}
-<h6 class="text-uppercase small text-danger mb-2">
-  <i class="bi bi-arrow-return-left"></i> Devueltas para corrección <span class="badge bg-danger">{{ en_correccion|length }}</span>
-</h6>
-{% for h in en_correccion %}{{ tarjeta(h) }}{% endfor %}
-<div class="mb-3"></div>
-{% endif %}
+{# ───── Pestañas ───── #}
+{% set n_cola = en_espera|length + en_atencion|length + en_correccion|length %}
+<ul class="nav nav-tabs mb-3">
+  <li class="nav-item">
+    <a class="nav-link {{ 'active' if vista == 'cola' }}" href="{{ enlace(vista='cola') }}">
+      <i class="bi bi-person-lines-fill me-1"></i>Cola <span class="badge text-bg-secondary">{{ n_cola }}</span></a>
+  </li>
+  {% if p_firmadas %}
+  <li class="nav-item">
+    <a class="nav-link {{ 'active' if vista == 'firmadas' }}" href="{{ enlace(vista='firmadas') }}">
+      <i class="bi bi-check2-circle me-1"></i>Firmadas <span class="badge text-bg-success">{{ total_firm_lista }}</span></a>
+  </li>
+  {% endif %}
+</ul>
 
-<div class="row g-3">
-  <div class="col-lg-6">
-    <h6 class="text-uppercase small text-muted mb-2">
-      En espera <span class="badge bg-secondary">{{ en_espera|length }}</span>
-    </h6>
-    {% for h in en_espera %}{{ tarjeta(h) }}{% else %}
-      <div class="text-muted small border rounded-3 p-3 text-center">No hay pacientes en espera.</div>
-    {% endfor %}
-  </div>
-  <div class="col-lg-6">
-    <h6 class="text-uppercase small text-muted mb-2">
-      En atención / pendientes de firma <span class="badge bg-warning text-dark">{{ en_atencion|length }}</span>
-    </h6>
-    {% for h in en_atencion %}{{ tarjeta(h) }}{% else %}
-      <div class="text-muted small border rounded-3 p-3 text-center">Nadie en atención.</div>
-    {% endfor %}
-  </div>
-</div>
+{% if vista == 'cola' or not p_firmadas %}
+  {% if en_correccion and (p_ver or es_medico) %}
+  <h6 class="text-uppercase small text-danger mb-2">
+    <i class="bi bi-arrow-return-left"></i> Devueltas para corrección <span class="badge bg-danger">{{ en_correccion|length }}</span>
+  </h6>
+  {% for h in en_correccion %}{{ tarjeta(h) }}{% endfor %}
+  <div class="mb-3"></div>
+  {% endif %}
 
-{% if p_firmadas %}
-<hr class="my-4">
-
-<div class="d-flex flex-wrap align-items-end justify-content-between gap-2 mb-2">
-  <h6 class="text-uppercase small text-muted mb-0">Historias firmadas</h6>
-  <form class="d-flex gap-2" method="get">
-    <input type="search" name="q" value="{{ buscar }}" class="form-control form-control-sm"
-           placeholder="Nombre, cédula o expediente">
-    <input type="date" name="fecha" value="{{ f_fecha }}" class="form-control form-control-sm" style="max-width: 10rem">
-    <button class="btn btn-sm btn-outline-primary"><i class="bi bi-search"></i></button>
-  </form>
-</div>
-
-<div class="list-group">
-  {% for h in firmadas %}
-    {% set p = PRIORIDADES.get(h.prioridad) %}
-    <div class="list-group-item d-flex align-items-center gap-3">
-      <span class="prio-badge" style="min-width:2rem;height:2rem;font-size:.85rem;background: {{ p.color if p else '#dee2e6' }}; color: {{ p.texto if p else '#000' }}">{{ p.label if p else '—' }}</span>
-      <div class="flex-grow-1 min-w-0">
-        <div class="fw-semibold text-truncate">{{ h.paciente_nombre }}</div>
-        <div class="small text-muted">
-          Exp. {{ h.expediente }} · {{ h.llegada_at.strftime('%d/%m/%Y %I:%M %p').lower() }}
-          · Firmó {{ h.firma_nombre }}{% if h.versiones|length > 1 %} · versión {{ h.versiones|length }}{% endif %}
-        </div>
-      </div>
-      <a class="btn btn-sm btn-outline-secondary" href="{{ url_for('hc.ver', hc_id=h.id) }}" title="Ver"><i class="bi bi-eye"></i></a>
-      <a class="btn btn-sm btn-outline-primary" href="{{ url_for('hc.pdf', hc_id=h.id) }}" target="_blank" title="Imprimir"><i class="bi bi-printer"></i></a>
+  <div class="row g-3">
+    <div class="col-lg-6">
+      <h6 class="text-uppercase small text-muted mb-2">
+        En espera <span class="badge bg-secondary">{{ en_espera|length }}</span>
+      </h6>
+      {% for h in en_espera %}{{ tarjeta(h) }}{% else %}
+        <div class="text-muted small border rounded-3 p-3 text-center">No hay pacientes en espera.</div>
+      {% endfor %}
     </div>
-  {% else %}
-    <div class="list-group-item text-muted small">Sin resultados.</div>
-  {% endfor %}
-</div>
+    <div class="col-lg-6">
+      <h6 class="text-uppercase small text-muted mb-2">
+        En atención / pendientes de firma <span class="badge bg-warning text-dark">{{ en_atencion|length }}</span>
+      </h6>
+      {% for h in en_atencion %}{{ tarjeta(h) }}{% else %}
+        <div class="text-muted small border rounded-3 p-3 text-center">Nadie en atención.</div>
+      {% endfor %}
+    </div>
+  </div>
+{% else %}
+  <div class="card">
+    <div class="table-responsive">
+      <table class="table table-sm table-hover align-middle mb-0 tabla-firmadas table-movil">
+        <thead><tr class="small text-muted">
+          <th style="width: 3rem"></th><th>Paciente</th>
+          <th class="d-none d-md-table-cell">Aseguradora</th>
+          <th class="d-none d-sm-table-cell">Llegó</th>
+          <th class="d-none d-lg-table-cell">Firmó</th>
+          <th class="text-end"></th>
+        </tr></thead>
+        <tbody>
+        {% for h in firmadas %}
+          {% set p = PRIORIDADES.get(h.prioridad) %}
+          <tr>
+            <td><span class="badge" style="background: {{ p.color if p else '#dee2e6' }}; color: {{ p.texto if p else '#000' }}">{{ p.label if p else '—' }}</span></td>
+            <td class="min-w-0">
+              <div class="fw-semibold text-truncate" style="max-width: 22rem">{{ h.paciente_nombre }}</div>
+              <div class="small text-muted">Exp. {{ h.expediente or '—' }}<span class="d-md-none"> · {{ ars_de(h) }}</span><span class="d-sm-none"> · {{ h.llegada_at.strftime('%d/%m %I:%M %p').lower() }}</span>{% if h.versiones|length > 1 %} · v{{ h.versiones|length }}{% endif %}</div>
+            </td>
+            <td class="d-none d-md-table-cell small">{{ ars_de(h) }}</td>
+            <td class="d-none d-sm-table-cell small text-nowrap">{{ h.llegada_at.strftime('%d/%m %I:%M %p').lower() }}</td>
+            <td class="d-none d-lg-table-cell small">{{ h.firma_nombre }}{% if h.firmado_at %}<div class="text-muted">{{ h.firmado_at.strftime('%d/%m %I:%M %p').lower() }}</div>{% endif %}</td>
+            <td class="text-end text-nowrap">
+              <a class="btn btn-sm btn-outline-secondary" href="{{ url_for('hc.ver', hc_id=h.id) }}" title="Ver"><i class="bi bi-eye"></i></a>
+              <a class="btn btn-sm btn-outline-primary" href="{{ url_for('hc.pdf', hc_id=h.id) }}" target="_blank" title="Imprimir"><i class="bi bi-printer"></i></a>
+            </td>
+          </tr>
+        {% else %}
+          <tr><td colspan="6" class="text-muted small text-center py-4">No hay historias firmadas {{ 'con esa búsqueda' if buscar else 'en esta guardia' }}{{ ' de ' ~ nombre_ars if f_ars }}.</td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% if paginas > 1 %}
+    <div class="card-footer d-flex flex-wrap align-items-center justify-content-between gap-2 small">
+      <span class="text-muted">{{ (pag - 1) * por_pagina + 1 }}–{{ [pag * por_pagina, total_firm_lista]|min }} de {{ total_firm_lista }}</span>
+      <div class="btn-group btn-group-sm">
+        <a class="btn btn-outline-secondary {{ 'disabled' if pag == 1 }}" href="{{ enlace(pag=pag - 1) }}"><i class="bi bi-chevron-left"></i> Anterior</a>
+        <span class="btn btn-outline-secondary disabled">{{ pag }} / {{ paginas }}</span>
+        <a class="btn btn-outline-secondary {{ 'disabled' if pag == paginas }}" href="{{ enlace(pag=pag + 1) }}">Siguiente <i class="bi bi-chevron-right"></i></a>
+      </div>
+    </div>
+    {% endif %}
+  </div>
 {% endif %}
 
+{% if es_dia_actual and not buscar %}
 <script>
   // Refresca la cola cuando llega un paciente nuevo (sin interrumpir si se está escribiendo)
   (function () {
@@ -232,4 +351,5 @@
     setInterval(revisar, 20000);
   })();
 </script>
+{% endif %}
 {% endblock %}

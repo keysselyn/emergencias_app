@@ -377,6 +377,10 @@ html, body {
   table.table.calendar-table-mobile {
     display: table !important;
   }
+  /* Tablas ya pensadas para móvil (columnas que se ocultan con d-none) */
+  table.table.table-movil {
+    display: table !important;
+  }
 }
 @media (max-width: 768px) {
   .mobile-list table.table { 

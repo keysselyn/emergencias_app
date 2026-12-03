@@ -406,13 +406,40 @@ def _ctx_permisos():
 # ======================================================================
 #   VISTAS
 # ======================================================================
+_SIN_SEGURO = {"", "ninguna", "ninguno", "no", "no tiene", "sin seguro", "privado", "n a", "na", "n/a"}
+POR_PAGINA = 25
+
+
+def _ars(hc: HistoriaClinica) -> tuple[str, str]:
+    """(clave, nombre a mostrar) de la aseguradora, agrupando variantes de escritura."""
+    import re
+    import unicodedata
+
+    t = str(_datos(hc).get("aseguradora") or "").strip()
+    k = unicodedata.normalize("NFD", t.lower())
+    k = "".join(c for c in k if unicodedata.category(c) != "Mn")
+    k = re.sub(r"[^a-z0-9]+", " ", k).strip()
+    k = re.sub(r"^(ars|seguro)\s+", "", k)
+    if k in _SIN_SEGURO:
+        return "sin-seguro", "Sin seguro"
+    if k.startswith("senasa"):
+        return "senasa", "SENASA"
+    return k, "ARS " + k.title()
+
+
 @bp.route("/")
 @login_required
 def tablero():
     scope = _scope_hospital()
     f_hospital = (request.args.get("hospital") or "").strip()
     buscar = (request.args.get("q") or "").strip()
-    f_fecha = _parse_date(request.args.get("fecha"))
+    f_ars = (request.args.get("ars") or "").strip()
+    vista = request.args.get("vista") if request.args.get("vista") in ("cola", "firmadas") else "cola"
+    todas = request.args.get("pendientes") == "todas"
+    try:
+        pag = max(1, int(request.args.get("pag") or 1))
+    except ValueError:
+        pag = 1
 
     base = HistoriaClinica.query
     if scope:
@@ -420,67 +447,138 @@ def tablero():
     elif f_hospital:
         base = base.filter(HistoriaClinica.hospital == f_hospital)
 
-    # Cola: prioridad I primero, luego orden de llegada
-    abiertas = (
+    hospital_turno = current_user.hospital or scope or f_hospital or None
+    dia_actual = P.dia_de_guardia(None, hospital_turno)
+    # La fecha vieja ?fecha= sigue funcionando como día de guardia
+    f_dia = _parse_date(request.args.get("dia") or request.args.get("fecha")) or dia_actual
+    inicio_h, duracion_h = P.horario(hospital_turno)
+    desde = datetime.combine(f_dia, datetime.min.time()) + timedelta(hours=inicio_h)
+    hasta = desde + timedelta(hours=duracion_h)
+    en_dia = db.and_(HistoriaClinica.llegada_at >= desde, HistoriaClinica.llegada_at < hasta)
+
+    # Todas las abiertas (para avisos de guardias anteriores y el contador)
+    abiertas_todas = (
         base.filter(HistoriaClinica.estado.in_(["espera", "atencion", "correccion"]))
         .order_by(HistoriaClinica.prioridad.asc(), HistoriaClinica.llegada_at.asc())
         .all()
     )
-    en_espera = [h for h in abiertas if h.estado == "espera"]
-    en_atencion = [h for h in abiertas if h.estado == "atencion"]
-    en_correccion = [h for h in abiertas if h.estado == "correccion"]
+    del_dia = [h for h in abiertas_todas if desde <= h.llegada_at < hasta]
+    fuera_dia = [h for h in abiertas_todas if not (desde <= h.llegada_at < hasta)]
 
-    firmadas = []
-    if P.ve_firmadas(current_user):
-        q_firm = base.filter(HistoriaClinica.estado == "firmada")
-        if buscar:
-            like = f"%{buscar}%"
-            q_firm = q_firm.filter(
-                db.or_(
-                    HistoriaClinica.paciente_nombre.ilike(like),
-                    HistoriaClinica.paciente_documento.ilike(like),
-                    HistoriaClinica.expediente.ilike(like),
-                )
-            )
-        elif f_fecha:
-            q_firm = q_firm.filter(
-                HistoriaClinica.llegada_at >= datetime.combine(f_fecha, datetime.min.time()),
-                HistoriaClinica.llegada_at <= datetime.combine(f_fecha, datetime.max.time()),
-            )
-        firmadas = q_firm.order_by(HistoriaClinica.firmado_at.desc()).limit(50).all()
+    p_firmadas = P.ve_firmadas(current_user)
+    firmadas_dia = []
+    if p_firmadas:
+        firmadas_dia = base.filter(HistoriaClinica.estado == "firmada", en_dia).order_by(
+            HistoriaClinica.firmado_at.desc()
+        ).all()
 
-    hospital_turno = current_user.hospital
-    dia = P.dia_de_guardia(None, hospital_turno)
+    # Totales del día de guardia (antes del filtro de aseguradora)
+    pacientes_dia = del_dia + firmadas_dia
+    if not p_firmadas:
+        n_firm = base.filter(HistoriaClinica.estado == "firmada", en_dia).count()
+    else:
+        n_firm = len(firmadas_dia)
+    conteo_ars: dict[str, list] = {}
+    for h in pacientes_dia:
+        k, nombre = _ars(h)
+        conteo_ars.setdefault(k, [nombre, 0])[1] += 1
+    ars_lista = sorted(((k, v[0], v[1]) for k, v in conteo_ars.items()), key=lambda x: (-x[2], x[1]))
+    totales = {
+        "pacientes": len(del_dia) + n_firm,
+        "espera": sum(1 for h in del_dia if h.estado == "espera"),
+        "atencion": sum(1 for h in del_dia if h.estado == "atencion"),
+        "correccion": sum(1 for h in del_dia if h.estado == "correccion"),
+        "firmadas": n_firm,
+        "prioridad": {k: sum(1 for h in pacientes_dia if h.prioridad == k) for k in PRIORIDADES},
+    }
+
+    # Lista que se muestra
+    cola = abiertas_todas if todas else del_dia
+    if buscar:
+        like = f"%{buscar}%"
+        q_b = base.filter(
+            db.or_(
+                HistoriaClinica.paciente_nombre.ilike(like),
+                HistoriaClinica.paciente_documento.ilike(like),
+                HistoriaClinica.expediente.ilike(like),
+            )
+        )
+        hallados = {h.id for h in q_b.filter(HistoriaClinica.estado != "firmada").with_entities(HistoriaClinica.id)}
+        cola = [h for h in abiertas_todas if h.id in hallados]
+        firmadas_dia = (
+            q_b.filter(HistoriaClinica.estado == "firmada").order_by(HistoriaClinica.firmado_at.desc()).limit(200).all()
+            if p_firmadas else []
+        )
+    if f_ars:
+        cola = [h for h in cola if _ars(h)[0] == f_ars]
+        firmadas_dia = [h for h in firmadas_dia if _ars(h)[0] == f_ars]
+
+    en_espera = [h for h in cola if h.estado == "espera"]
+    en_atencion = [h for h in cola if h.estado == "atencion"]
+    en_correccion = [h for h in cola if h.estado == "correccion"]
+
+    total_firm_lista = len(firmadas_dia)
+    paginas = max(1, -(-total_firm_lista // POR_PAGINA))
+    pag = min(pag, paginas)
+    firmadas = firmadas_dia[(pag - 1) * POR_PAGINA: pag * POR_PAGINA]
+
     ahora_t = now_local_naive()
-    atrasadas = [h for h in abiertas if P.historia_atrasada(h, ahora_t)]
+    atrasadas = [h for h in abiertas_todas if P.historia_atrasada(h, ahora_t)]
     if P.es_medico(current_user):
         atrasadas_aviso = [h for h in atrasadas if h.medico_id == current_user.id]
     elif P.puede_reasignar(current_user):
         atrasadas_aviso = atrasadas
     else:
         atrasadas_aviso = []
+
+    params = {"dia": f_dia.isoformat(), "ars": f_ars or None, "q": buscar or None,
+              "pendientes": "todas" if todas else None, "hospital": f_hospital or None, "vista": vista}
+
+    def enlace(**cambios):
+        p = {**params, "pag": None, **cambios}
+        return url_for("hc.tablero", **{k: v for k, v in p.items() if v})
+
     return render_template(
         "hc_tablero.html",
         en_espera=en_espera,
         en_atencion=en_atencion,
         en_correccion=en_correccion,
         firmadas=firmadas,
+        total_firm_lista=total_firm_lista,
+        pag=pag,
+        paginas=paginas,
+        por_pagina=POR_PAGINA,
+        vista=vista,
+        todas=todas,
+        f_dia=f_dia,
+        es_dia_actual=(f_dia == dia_actual),
+        dia_anterior=f_dia - timedelta(days=1),
+        dia_siguiente=f_dia + timedelta(days=1),
+        puede_siguiente=f_dia < dia_actual,
+        desde=desde,
+        hasta=hasta,
+        f_ars=f_ars,
+        ars_lista=ars_lista,
+        nombre_ars=dict((k, n) for k, n, _ in ars_lista).get(f_ars, f_ars),
+        ars_de=lambda h: _ars(h)[1],
+        totales=totales,
+        n_fuera_dia=len(fuera_dia),
+        enlace=enlace,
         PRIORIDADES=PRIORIDADES,
-        ahora=now_local_naive(),
+        ahora=ahora_t,
         buscar=buscar,
-        f_fecha=request.args.get("fecha") or "",
         f_hospital=f_hospital,
         nombre_usuario=_nombre_usuario,
         p_admision=P.puede_admision(current_user),
         p_ver=P.puede_ver_clinica(current_user),
         p_comentar=P.puede_comentar(current_user),
-        p_firmadas=P.ve_firmadas(current_user),
+        p_firmadas=p_firmadas,
         es_medico=P.es_medico(current_user),
         en_turno=P.en_turno(current_user),
         puede_llenar=lambda h: P.puede_llenar(current_user, h),
-        dia_guardia=dia,
-        medicos_turno=P.medicos_efectivos(hospital_turno, dia),
-        sustituciones=P.sustituciones_del_dia(hospital_turno, dia),
+        dia_guardia=dia_actual,
+        medicos_turno=P.medicos_efectivos(hospital_turno, dia_actual),
+        sustituciones=P.sustituciones_del_dia(hospital_turno, dia_actual),
         horario_guardia=P.horario_texto(hospital_turno),
         atrasadas=atrasadas_aviso,
         atrasada=lambda h: h in atrasadas,
