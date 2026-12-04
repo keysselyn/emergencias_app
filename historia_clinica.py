@@ -1069,10 +1069,13 @@ def eliminar(hc_id):
 @login_required
 def asistente_ia(hc_id):
     """Asistente de IA: redactar la HEA o sugerir abordaje. Sólo devuelve sugerencias;
-    no guarda nada en la historia (el médico decide qué insertar)."""
+    no guarda nada en la historia (quien llena decide qué insertar).
+    Lo usan el médico que atiende y, al corregir una historia firmada,
+    auditoría y gerencia."""
     hc = _get_hc_or_404(hc_id)
-    if not P.puede_llenar(current_user, hc):
-        return jsonify({"error": "Sólo el médico que atiende puede usar el asistente."}), 403
+    en_correccion = hc.firmada and P.puede_corregir_firmada(current_user)
+    if not (P.puede_llenar(current_user, hc) or en_correccion):
+        return jsonify({"error": "Sólo el médico que atiende (o auditoría y gerencia al corregir) puede usar el asistente."}), 403
     body = request.get_json(silent=True) or {}
     accion = body.get("accion")
     if accion not in ("hea", "sugerencias", "examen"):
@@ -1100,7 +1103,7 @@ def asistente_ia(hc_id):
             resultado = IA.sugerir(d, catalogos)
     except IA.IAError as e:
         return jsonify({"error": str(e)}), 502
-    _audit(hc, "ia_" + accion, IA.proveedor())
+    _audit(hc, "ia_" + accion, IA.proveedor() + (" · durante corrección" if en_correccion else ""))
     db.session.commit()
     resultado["proveedor"] = IA.proveedor()
     return jsonify(resultado)
@@ -1258,7 +1261,7 @@ def corregir_firmada(hc_id):
     def pantalla(d, motivo=""):
         return render_template(
             "hc_medico.html", hc=hc, d=d, gcs_total=_gcs_total(d),
-            puede_firmar=False, ia_activa=False, comentarios_abiertos=[],
+            puede_firmar=False, ia_activa=IA.configurada(), comentarios_abiertos=[],
             modo_correccion=True, motivo_correccion=motivo,
             **_ctx_catalogos()
         )
