@@ -1078,8 +1078,10 @@ def asistente_ia(hc_id):
         return jsonify({"error": "Sólo el médico que atiende (o auditoría y gerencia al corregir) puede usar el asistente."}), 403
     body = request.get_json(silent=True) or {}
     accion = body.get("accion")
-    if accion not in ("hea", "sugerencias", "examen"):
+    if accion not in ("hea", "sugerencias", "examen", "examen_completar"):
         return jsonify({"error": "Acción inválida."}), 400
+    if accion == "examen_completar" and not en_correccion:
+        return jsonify({"error": "Completar el examen con IA sólo está disponible al corregir una historia firmada."}), 403
 
     # Datos de admisión guardados + lo que el médico tiene en pantalla (aún sin guardar)
     d = _datos(hc)
@@ -1099,11 +1101,17 @@ def asistente_ia(hc_id):
             resultado = {"texto": IA.redactar_hea(d, catalogos)}
         elif accion == "examen":
             resultado = {"guia": IA.guia_examen(d, catalogos)}
+        elif accion == "examen_completar":
+            vacios = [k for k, _, _ in EXAMEN_FISICO if not str(d.get(k) or "").strip()]
+            resultado = {"examen": IA.completar_examen(d, catalogos, vacios)}
         else:
             resultado = IA.sugerir(d, catalogos)
     except IA.IAError as e:
         return jsonify({"error": str(e)}), 502
-    _audit(hc, "ia_" + accion, IA.proveedor() + (" · durante corrección" if en_correccion else ""))
+    detalle_ia = IA.proveedor() + (" · durante corrección" if en_correccion else "")
+    if accion == "examen_completar":
+        detalle_ia += " · Sugirió: " + ", ".join(ETIQUETAS_CAMPOS.get(k, k) for k in resultado["examen"])
+    _audit(hc, "ia_" + accion, detalle_ia[:1000])
     db.session.commit()
     resultado["proveedor"] = IA.proveedor()
     return jsonify(resultado)
@@ -1314,6 +1322,9 @@ def corregir_firmada(hc_id):
         )
     )
     etiquetas = ", ".join(ETIQUETAS_CAMPOS.get(k, k.replace("_", " ")) for k in cambios)
+    con_ia = [k for k in cambios if k in set(despues.get("asistidos_ia") or []) - set(antes.get("asistidos_ia") or [])]
+    if con_ia:
+        etiquetas += " · Con IA: " + ", ".join(ETIQUETAS_CAMPOS.get(k, k) for k in con_ia)
     _audit(
         hc, "correccion_supervision",
         f"Versión {numero} · Firma de {hc.firma_nombre} conservada · Motivo: {motivo} · "

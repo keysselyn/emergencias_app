@@ -284,3 +284,46 @@ def guia_examen(d: dict, catalogos: dict) -> dict:
     if not guia:
         raise IAError("La IA no devolvió una guía utilizable. Intente de nuevo.")
     return guia
+
+
+def completar_examen(d: dict, catalogos: dict, vacios: list) -> dict:
+    """Corrección por auditoría/gerencia: redacta el examen físico SÓLO de los
+    sistemas vacíos, a partir de lo que el médico ya documentó (motivo, notas,
+    signos vitales, otros sistemas y diagnóstico). Lo que no esté respaldado
+    por esos datos se describe como normal acorde a la edad y el sexo; la IA no
+    debe inventar hallazgos patológicos. Quien corrige revisa antes de guardar."""
+    if not (d.get("motivos") or d.get("motivo_otro") or d.get("hea") or d.get("diagnosticos")):
+        raise IAError("La historia no tiene motivo, notas ni diagnóstico en que basar el examen.")
+    sistemas = {k: (et, normal) for k, et, normal in catalogos["EXAMEN_FISICO"] if k in vacios}
+    if not sistemas:
+        raise IAError("No hay sistemas vacíos en el examen físico.")
+    lista = "\n".join(f"- {k}: {et} (redacción normal de referencia: {normal})"
+                      for k, (et, normal) in sistemas.items())
+    extra = ""
+    if d.get("diagnosticos"):
+        extra = "\nDiagnóstico del médico: " + _anonimizar(str(d["diagnosticos"]), d)
+    texto = _chat([
+        {"role": "system", "content": SISTEMA},
+        {"role": "user", "content": (
+            "Completa el examen físico de esta historia de emergencia SÓLO para los sistemas del "
+            "listado (están vacíos). Reglas: 1) usa únicamente lo documentado abajo (signos vitales, "
+            "notas, otros sistemas, diagnóstico); 2) si un hallazgo anormal no está documentado, NO "
+            "lo inventes: describe el sistema como normal acorde a la edad y el sexo, adaptando la "
+            "redacción de referencia; 3) si los datos documentados indican una alteración en ese "
+            "sistema (por ejemplo, signos vitales alterados), descríbela tal como está documentada; "
+            "4) frases cortas, español médico formal. Responde SÓLO un objeto JSON cuyas claves sean "
+            "las del listado y cuyo valor sea el texto del examen.\nSistemas a completar:\n" + lista +
+            "\n\nDATOS DOCUMENTADOS:\n" + _contexto_clinico(d, catalogos) + extra
+        )},
+    ], max_tokens=1400, json_mode=True)
+    m = re.search(r"\{.*\}", texto, re.S)
+    try:
+        res = json.loads(m.group(0) if m else texto)
+    except (ValueError, AttributeError):
+        raise IAError("La IA no devolvió un examen legible. Intente de nuevo.")
+    if isinstance(res.get("examen"), dict):
+        res = res["examen"]
+    out = {k: v.strip()[:600] for k, v in res.items() if k in sistemas and isinstance(v, str) and v.strip()}
+    if not out:
+        raise IAError("La IA no devolvió un examen utilizable. Intente de nuevo.")
+    return out

@@ -226,6 +226,12 @@
                     title="La IA indica qué buscar y describir en cada sistema según este caso">
               <i class="bi bi-stars me-1"></i>Guía de examen (IA)
             </button>
+            {% if modo_correccion %}
+            <button type="button" class="btn btn-sm btn-outline-warning py-0" id="btnIaCompletarEx"
+                    title="Llena sólo los sistemas vacíos a partir de lo documentado; revise antes de guardar">
+              <i class="bi bi-stars me-1"></i>Completar examen con IA (sólo vacíos)
+            </button>
+            {% endif %}
             {% endif %}
           </div>
           {% for k, label, normal in EXAMEN_FISICO %}
@@ -526,6 +532,22 @@
           n++;
         });
         btnEx.innerHTML = `<i class="bi bi-stars me-1"></i>Guía: ${n} sistemas`;
+      });
+    }
+
+    const btnCompEx = document.getElementById("btnIaCompletarEx");
+    if (btnCompEx) {
+      btnCompEx.addEventListener("click", async () => {
+        const j = await pedirIA("examen_completar", btnCompEx);
+        if (!j) return;
+        let n = 0;
+        Object.entries(j.examen || {}).forEach(([campo, texto]) => {
+          const el = document.getElementById(campo);
+          if (!el || el.value.trim()) return;   // nunca pisa lo que escribió el médico
+          el.value = texto; marcarIA(campo); n++;
+          el.dispatchEvent(new Event("input", {bubbles: true}));
+        });
+        btnCompEx.innerHTML = `<i class="bi bi-stars me-1"></i>IA completó ${n} sistema${n === 1 ? "" : "s"} · revise`;
       });
     }
 
