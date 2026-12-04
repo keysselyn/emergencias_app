@@ -45,6 +45,11 @@
     </button>
     {% if not p_firmar %}<span class="small text-muted align-self-center">Para firmar registre su exequátur en <a href="{{ url_for('perfil') }}">Mi perfil</a>.</span>{% endif %}
   {% endif %}
+  {% if p_corregir %}
+    <a class="btn btn-outline-warning" href="{{ url_for('hc.corregir_firmada', hc_id=hc.id) }}"
+       title="Corregir conservando la firma del médico tratante; queda en la bitácora">
+      <i class="bi bi-pencil-square me-1"></i>Corregir (conserva la firma)</a>
+  {% endif %}
   <a class="btn btn-outline-secondary ms-auto" href="{{ url_for('hc.tablero') }}">Volver a la cola</a>
 </div>
 
@@ -167,6 +172,7 @@
       <li class="list-group-item px-0 d-flex flex-wrap align-items-center gap-2">
         <span class="fw-semibold">Versión {{ v.numero }}</span>
         <span>{{ v.firma_nombre }} · {{ v.firmado_at.strftime('%d/%m/%Y %I:%M %p').lower() }}</span>
+        {% if v.corregido_at %}<span class="badge text-bg-warning" title="{{ v.correccion_motivo }}">Corregida por {{ v.corregido_por_nombre }} · {{ v.corregido_at.strftime('%d/%m %I:%M %p').lower() }}</span>{% endif %}
         <code>{{ codigo_verificacion(v.firma_hash) }}</code>
         {% if ok %}<i class="bi bi-shield-check text-success" title="Íntegra"></i>{% else %}<span class="badge bg-danger">Alterada</span>{% endif %}
         <a class="btn btn-sm btn-outline-secondary ms-auto py-0" target="_blank"

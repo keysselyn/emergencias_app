@@ -495,6 +495,13 @@ class HistoriaClinica(db.Model):
     firma_nombre = db.Column(db.String(255), nullable=True)
     firma_exequatur = db.Column(db.String(20), nullable=True)
     firma_hash = db.Column(db.String(64), nullable=True)
+    # Corrección hecha por auditoría o gerencia sobre una historia firmada:
+    # la firma del médico tratante se conserva y queda constancia de quién corrigió.
+    corregido_por_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=True)
+    corregido_por_nombre = db.Column(db.String(255), nullable=True)
+    corregido_por_rol = db.Column(db.String(60), nullable=True)
+    corregido_at = db.Column(db.DateTime, nullable=True)
+    correccion_motivo = db.Column(db.String(500), nullable=True)
 
     __table_args__ = (
         db.Index("ix_hc_hospital_estado", "hospital", "estado"),
@@ -564,6 +571,13 @@ class HistoriaClinicaVersion(db.Model):
     firma_nombre = db.Column(db.String(255), nullable=True)
     firma_exequatur = db.Column(db.String(20), nullable=True)
     firma_hash = db.Column(db.String(64), nullable=False)
+    # Corrección hecha por auditoría o gerencia sobre una historia firmada:
+    # la firma del médico tratante se conserva y queda constancia de quién corrigió.
+    corregido_por_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=True)
+    corregido_por_nombre = db.Column(db.String(255), nullable=True)
+    corregido_por_rol = db.Column(db.String(60), nullable=True)
+    corregido_at = db.Column(db.DateTime, nullable=True)
+    correccion_motivo = db.Column(db.String(500), nullable=True)
 
     __table_args__ = (
         db.UniqueConstraint("historia_id", "numero", name="uq_hc_version_numero"),

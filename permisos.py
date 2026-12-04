@@ -334,6 +334,12 @@ def puede_reasignar(u) -> bool:
     return rol(u) in REASIGNAN or _es_admin(u)
 
 
+def puede_corregir_firmada(u) -> bool:
+    """Corregir una historia ya firmada conservando la firma del médico tratante:
+    sólo gerencia de emergencias y auditoría (queda en la bitácora)."""
+    return rol(u) in REASIGNAN
+
+
 def ve_panel_medicos(u) -> bool:
     """Panel de historias por médico: dirección, gerencia, auditoría y admin
     ven a todos; cada médico ve sólo lo suyo."""

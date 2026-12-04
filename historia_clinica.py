@@ -218,6 +218,24 @@ CAMPOS_MEDICO_TEXTO = [
 
 CAMPOS_MEDICO_LISTA = ["motivos", "origen", "labs", "imagenes", "procedimientos"]
 
+# Nombres legibles para la bitácora de correcciones
+ETIQUETAS_CAMPOS = {
+    "motivos": "motivo de consulta", "motivo_otro": "motivo de consulta (otro)",
+    "hea": "historia de la enfermedad actual", "antecedentes": "antecedentes",
+    "obst_g": "gestas", "obst_p": "partos", "obst_a": "abortos", "obst_c": "cesáreas",
+    "obst_fum": "FUM", "origen": "origen", "origen_otro": "origen (otro)",
+    "ta_sis": "TA sistólica", "ta_dia": "TA diastólica", "fc": "FC", "sao2": "SaO2",
+    "fr": "FR", "pulso": "pulso", "fcf": "FCF", "temp": "temperatura",
+    "gcs_o": "Glasgow ocular", "gcs_v": "Glasgow verbal", "gcs_m": "Glasgow motor",
+    "labs": "laboratorios", "labs_otros": "laboratorios (otros)", "imagenes": "imágenes",
+    "imagenes_parte": "imágenes (parte)", "imagenes_otras": "imágenes (otras)",
+    "diagnosticos": "diagnósticos", "manejo": "manejo", "procedimientos": "procedimientos",
+    "proc_otros": "procedimientos (otros)", "interconsulta": "interconsulta",
+    "especialidad": "especialidad", "especialista": "especialista", "destino": "destino",
+    "referido_a": "referido a", "observaciones": "observaciones",
+}
+ETIQUETAS_CAMPOS.update({k: "examen físico: " + str(n).lower() for k, n, _ in EXAMEN_FISICO})
+
 # Personal que se copia de la última visita del mismo documento
 CAMPOS_PACIENTE_REUSABLES = [
     "nombre", "apodo", "sexo", "fecha_nacimiento", "aseguradora", "nss",
@@ -275,8 +293,7 @@ def _audit(hc: HistoriaClinica, accion: str, detalle: str = "") -> None:
 
 def _calc_firma_hash(hc: HistoriaClinica) -> str:
     """Huella del contenido firmado: cualquier cambio posterior la invalida."""
-    payload = json.dumps(
-        {
+    contenido = {
             "id": hc.id,
             "hospital": hc.hospital,
             "expediente": hc.expediente,
@@ -287,10 +304,18 @@ def _calc_firma_hash(hc: HistoriaClinica) -> str:
             "firma_nombre": hc.firma_nombre,
             "firma_exequatur": hc.firma_exequatur,
             "firmado_at": hc.firmado_at.isoformat() if hc.firmado_at else None,
-        },
-        ensure_ascii=False,
-        sort_keys=True,
-    )
+    }
+    if hc.corregido_at:
+        # Sólo cuando hubo corrección de auditoría/gerencia: las firmas antiguas
+        # conservan su huella original.
+        contenido["correccion"] = {
+            "por_id": hc.corregido_por_id,
+            "por": hc.corregido_por_nombre,
+            "rol": hc.corregido_por_rol,
+            "at": hc.corregido_at.isoformat(),
+            "motivo": hc.correccion_motivo,
+        }
+    payload = json.dumps(contenido, ensure_ascii=False, sort_keys=True)
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
@@ -1113,6 +1138,7 @@ def ver(hc_id):
         p_admision=P.puede_admision(current_user),
         p_eliminar=P.puede_eliminar_historia(current_user),
         p_reasignar=P.puede_reasignar(current_user) and hc.estado != "firmada",
+        p_corregir=P.puede_corregir_firmada(current_user) and hc.firmada,
         medicos_hosp=(
             User.query.filter(User.rol == "medico", User.hospital == hc.hospital)
             .order_by(User.nombre, User.apellido).all()
@@ -1169,6 +1195,7 @@ def firmar(hc_id):
     hc.firma_nombre = _nombre_usuario(current_user)
     hc.firma_exequatur = (current_user.exequatur or "").strip()
     hc.firmado_at = ahora
+    _limpiar_correccion(hc)
     hc.firma_hash = _calc_firma_hash(hc)
     numero = len(hc.versiones) + 1
     db.session.add(
@@ -1192,6 +1219,106 @@ def firmar(hc_id):
     _audit(hc, "refirmar" if refirma else "firmar", detalle)
     db.session.commit()
     flash("Historia firmada. Ya puede imprimirla para el expediente.", "success")
+    return redirect(url_for("hc.ver", hc_id=hc.id))
+
+
+def _limpiar_correccion(hc: HistoriaClinica) -> None:
+    hc.corregido_por_id = None
+    hc.corregido_por_nombre = None
+    hc.corregido_por_rol = None
+    hc.corregido_at = None
+    hc.correccion_motivo = None
+
+
+_META_DATOS = {"autocompletados", "asistidos_ia"}
+
+
+def _campos_cambiados(antes: dict, despues: dict) -> list[str]:
+    claves = (set(antes) | set(despues)) - _META_DATOS
+    vacio = lambda v: v in (None, "", [])
+    return sorted(
+        k for k in claves
+        if antes.get(k) != despues.get(k) and not (vacio(antes.get(k)) and vacio(despues.get(k)))
+    )
+
+
+@bp.route("/<int:hc_id>/corregir", methods=["GET", "POST"])
+@login_required
+def corregir_firmada(hc_id):
+    """Auditoría / gerencia corrigen una historia firmada sin devolverla.
+    La firma del médico tratante se conserva; se guarda una versión nueva con
+    quién corrigió, cuándo y por qué, y queda en la bitácora."""
+    hc = _get_hc_or_404(hc_id)
+    if not hc.firmada:
+        return _denegar("Sólo se corrigen así las historias ya firmadas.", url_for("hc.ver", hc_id=hc.id))
+    if not P.puede_corregir_firmada(current_user):
+        return _denegar("Sólo la gerencia de emergencias o auditoría pueden corregir una historia firmada.",
+                        url_for("hc.ver", hc_id=hc.id))
+
+    def pantalla(d, motivo=""):
+        return render_template(
+            "hc_medico.html", hc=hc, d=d, gcs_total=_gcs_total(d),
+            puede_firmar=False, ia_activa=False, comentarios_abiertos=[],
+            modo_correccion=True, motivo_correccion=motivo,
+            **_ctx_catalogos()
+        )
+
+    if request.method == "GET":
+        return pantalla(_datos(hc))
+
+    motivo = (request.form.get("motivo_correccion") or "").strip()[:500]
+    antes = _datos(hc)
+    _aplicar_medico(hc, request.form)
+    despues = _datos(hc)
+    cambios = _campos_cambiados(antes, despues)
+
+    error = None
+    if not cambios:
+        error = ("info", "No hubo cambios en la historia. No se registró ninguna corrección.")
+    elif len(motivo) < 5:
+        error = ("warning", "Escriba el motivo de la corrección.")
+    elif not current_user.check_password(request.form.get("password") or ""):
+        error = ("danger", "Contraseña incorrecta. La corrección no se guardó.")
+    if error:
+        db.session.rollback()  # no se guarda nada de lo editado
+        if error[0] == "danger":
+            _audit(hc, "correccion_fallida", "Contraseña incorrecta")
+            db.session.commit()
+        flash(error[1], error[0])
+        if not cambios:
+            return redirect(url_for("hc.ver", hc_id=hc.id))
+        return pantalla(despues, motivo)  # se devuelve lo escrito para no perderlo
+
+    ahora = now_local_naive().replace(microsecond=0)
+    hc.corregido_por_id = current_user.id
+    hc.corregido_por_nombre = _nombre_usuario(current_user)
+    hc.corregido_por_rol = P.rol_nombre(current_user)
+    hc.corregido_at = ahora
+    hc.correccion_motivo = motivo
+    hc.updated_at = ahora
+    hc.firma_hash = _calc_firma_hash(hc)
+    numero = len(hc.versiones) + 1
+    db.session.add(
+        HistoriaClinicaVersion(
+            historia=hc, numero=numero, expediente=hc.expediente,
+            prioridad=hc.prioridad, paciente_nombre=hc.paciente_nombre,
+            datos=hc.datos, firmado_at=hc.firmado_at, firmado_por_id=hc.firmado_por_id,
+            firma_nombre=hc.firma_nombre, firma_exequatur=hc.firma_exequatur,
+            firma_hash=hc.firma_hash,
+            corregido_por_id=hc.corregido_por_id, corregido_por_nombre=hc.corregido_por_nombre,
+            corregido_por_rol=hc.corregido_por_rol, corregido_at=ahora,
+            correccion_motivo=motivo,
+        )
+    )
+    etiquetas = ", ".join(ETIQUETAS_CAMPOS.get(k, k.replace("_", " ")) for k in cambios)
+    _audit(
+        hc, "correccion_supervision",
+        f"Versión {numero} · Firma de {hc.firma_nombre} conservada · Motivo: {motivo} · "
+        f"Campos: {etiquetas} · Código {codigo_verificacion(hc.firma_hash)}"[:1000],
+    )
+    db.session.commit()
+    flash(f"Corrección guardada como versión {numero}. La firma de {hc.firma_nombre} se conserva "
+          "y la corrección quedó en la bitácora.", "success")
     return redirect(url_for("hc.ver", hc_id=hc.id))
 
 
@@ -1221,6 +1348,7 @@ def comentar(hc_id):
         hc.firma_nombre = None
         hc.firma_exequatur = None
         hc.firma_hash = None
+        _limpiar_correccion(hc)
         _audit(hc, "devuelta_correccion", texto[:250])
         flash("Comentario registrado. La historia fue devuelta al médico para corrección.",
               "success")
@@ -1268,6 +1396,9 @@ def _hc_desde_version(hc: HistoriaClinica, v) -> HistoriaClinica:
         datos=v.datos, firmado_at=v.firmado_at, firmado_por_id=v.firmado_por_id,
         firma_nombre=v.firma_nombre, firma_exequatur=v.firma_exequatur,
         firma_hash=v.firma_hash,
+        corregido_por_id=v.corregido_por_id, corregido_por_nombre=v.corregido_por_nombre,
+        corregido_por_rol=v.corregido_por_rol, corregido_at=v.corregido_at,
+        correccion_motivo=v.correccion_motivo,
     )
 
 
