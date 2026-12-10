@@ -632,6 +632,14 @@ FALTAS_GLOSA = [
     ("rubrica", "Rúbrica del médico"),
 ]
 ETIQUETA_FALTA = dict(FALTAS_GLOSA)
+# Grupos para la pantalla: (título, ícono, color, claves)
+GRUPOS_FALTA = [
+    ("Datos del paciente", "person-vcard", "warning", ["documento", "nss"]),
+    ("Historia clínica", "heart-pulse", "danger",
+     ["motivo", "hea", "ta", "fc", "fr", "temp", "sao2", "examen", "diagnosticos", "manejo", "destino"]),
+    ("Médico", "person-badge", "primary", ["exequatur", "rubrica"]),
+]
+COLOR_FALTA = {k: color for _, _, color, claves in GRUPOS_FALTA for k in claves}
 
 
 def _faltas_glosa(hc, d: dict) -> list[str]:
@@ -725,6 +733,7 @@ def auditoria_expedientes():
         filas=lista[(pag - 1) * por_pag: pag * por_pag],
         n_lista=len(lista), total=total, n_incompletas=len(incompletas),
         conteo=conteo, FALTAS_GLOSA=FALTAS_GLOSA, ETIQUETA_FALTA=ETIQUETA_FALTA,
+        GRUPOS_FALTA=GRUPOS_FALTA, COLOR_FALTA=COLOR_FALTA,
         desde=desde, hasta=hasta, f_falta=f_falta, f_ars=f_ars, f_medico=f_medico, todas=todas,
         medicos=sorted(medicos.items(), key=lambda x: x[1]),
         ars_lista=sorted(((k, v[0], v[1]) for k, v in ars_cnt.items()), key=lambda x: (-x[2], x[1])),
