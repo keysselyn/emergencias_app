@@ -39,6 +39,7 @@
   {% endif %}
 </div>
 {% endif %}
+{% include "_faltas_glosa.html" %}
 
 <div class="d-flex flex-wrap gap-2 mb-3">
   <a class="btn btn-primary" href="{{ url_for('hc.pdf', hc_id=hc.id) }}" target="_blank">

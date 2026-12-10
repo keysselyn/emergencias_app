@@ -1,0 +1,26 @@
+{# Lo que le falta a una historia firmada para evitar glosas. Espera: faltas_glosa, GRUPOS_FALTA #}
+{% if faltas_glosa is defined and faltas_glosa is not none %}
+{% if faltas_glosa %}
+<div class="card border-0 shadow-sm rounded-4 mb-3 border-start border-4 border-danger">
+  <div class="card-body py-2">
+    <div class="d-flex flex-wrap align-items-center gap-2 mb-1">
+      <span class="fw-semibold text-danger-emphasis"><i class="bi bi-exclamation-triangle me-1"></i>Le falta{{ 'n' if faltas_glosa|length > 1 }} {{ faltas_glosa|length }} dato{{ 's' if faltas_glosa|length > 1 }} para evitar glosas</span>
+    </div>
+    {% for nombre, icono, color, claves in GRUPOS_FALTA %}
+      {% set del_grupo = claves|select('in', faltas_glosa)|list %}
+      {% if del_grupo %}
+      <div class="d-flex flex-wrap align-items-center gap-1 small mt-1">
+        <span class="text-{{ color }}-emphasis me-1"><i class="bi bi-{{ icono }} me-1"></i>{{ nombre }}:</span>
+        {% for k in del_grupo %}
+          <span class="badge rounded-pill bg-{{ color }}-subtle text-{{ color }}-emphasis fw-medium">{{ ETIQUETA_FALTA[k] }}</span>
+        {% endfor %}
+        {% if nombre == 'Médico' %}<span class="text-muted">(se carga en Usuarios)</span>{% endif %}
+      </div>
+      {% endif %}
+    {% endfor %}
+  </div>
+</div>
+{% else %}
+<div class="small text-success-emphasis mb-3"><i class="bi bi-check2-circle me-1"></i>Expediente completo: no le falta ningún dato de los que revisa auditoría.</div>
+{% endif %}
+{% endif %}

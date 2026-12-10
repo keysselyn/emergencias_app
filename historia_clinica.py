@@ -1277,6 +1277,9 @@ def ver(hc_id):
         codigo=codigo_verificacion(hc.firma_hash),
         faltantes=_faltantes(d),
         vitales_faltan=_vitales_faltantes(d),
+        faltas_glosa=(_faltas_glosa(hc, d)
+                      if hc.firmada and P.ve_auditoria_expedientes(current_user) else None),
+        ETIQUETA_FALTA=ETIQUETA_FALTA, GRUPOS_FALTA=GRUPOS_FALTA,
         versiones=versiones,
         codigo_verificacion=codigo_verificacion,
         p_llenar=P.puede_llenar(current_user, hc),
@@ -1424,6 +1427,8 @@ def corregir_firmada(hc_id):
             "hc_medico.html", hc=hc, d=d, gcs_total=_gcs_total(d),
             puede_firmar=False, ia_activa=IA.configurada(), comentarios_abiertos=[],
             modo_correccion=True, motivo_correccion=motivo,
+            faltas_glosa=_faltas_glosa(hc, _datos(hc)),
+            ETIQUETA_FALTA=ETIQUETA_FALTA, GRUPOS_FALTA=GRUPOS_FALTA,
             **_ctx_catalogos()
         )
 
