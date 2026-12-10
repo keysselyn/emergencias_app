@@ -509,7 +509,7 @@ def perfil():
     return render_template("perfil.html", u=u)
 
 
-@app.route("/firma/<int:user_id>.png")
+@app.route("/firma/<int:user_id>/rubrica")
 @login_required
 def rubrica_img(user_id):
     u = db.session.get(User, user_id)
