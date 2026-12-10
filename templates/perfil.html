@@ -30,6 +30,34 @@
         {% endif %}
         {% endwith %}
 
+        <!-- Rúbrica -->
+        <div class="border rounded p-3 mb-4">
+          <h6 class="text-primary mb-1"><i class="bi bi-pen me-1"></i>Rúbrica (firma manuscrita)</h6>
+          <small class="text-muted d-block mb-2">
+            Firme en una hoja blanca con bolígrafo oscuro, tómele una foto de cerca y súbala.
+            Se agrega a todas sus historias firmadas, en pantalla y al imprimir.
+          </small>
+          {% if u.firma_img %}
+          <div class="text-center bg-white border rounded p-2 mb-2">
+            <img src="{{ url_for('rubrica_img', user_id=u.id, v=u.firma_img_at.strftime('%Y%m%d%H%M%S') if u.firma_img_at else 0) }}"
+                 alt="Rúbrica" style="max-height:90px;max-width:100%">
+          </div>
+          {% else %}
+          <div class="alert alert-warning small py-2 mb-2">Todavía no ha subido su rúbrica.</div>
+          {% endif %}
+          <form method="POST" enctype="multipart/form-data" class="d-flex flex-wrap gap-2">
+            <input type="hidden" name="accion" value="subir_firma">
+            <input type="file" name="firma" accept="image/*" class="form-control form-control-sm flex-grow-1" style="min-width:12rem" required>
+            <button class="btn btn-sm btn-primary"><i class="bi bi-upload me-1"></i>{{ 'Reemplazar' if u.firma_img else 'Subir rúbrica' }}</button>
+          </form>
+          {% if u.firma_img %}
+          <form method="POST" class="mt-2" onsubmit="return confirm('¿Quitar la rúbrica? Sus historias se imprimirán sin ella.')">
+            <input type="hidden" name="accion" value="quitar_firma">
+            <button class="btn btn-sm btn-link text-danger p-0">Quitar rúbrica</button>
+          </form>
+          {% endif %}
+        </div>
+
         <form method="POST" class="vstack gap-3">
 
           <!-- Username -->

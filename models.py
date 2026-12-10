@@ -64,6 +64,10 @@ class User(UserMixin, db.Model):
     # facturador_admision, enfermera, medico
     rol = db.Column(db.String(30), nullable=True, index=True)
 
+    # Rúbrica del médico (PNG con fondo transparente), se imprime en sus historias
+    firma_img = db.Column(db.LargeBinary(length=16777215), nullable=True)
+    firma_img_at = db.Column(db.DateTime, nullable=True)
+
     __table_args__ = {
         "mysql_engine": "InnoDB",
         "mysql_charset": "utf8mb4",

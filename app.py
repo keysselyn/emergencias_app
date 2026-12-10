@@ -450,6 +450,28 @@ def logout():
 def perfil():
     u = current_user
 
+    accion = request.form.get("accion") if request.method == "POST" else None
+    if accion in ("subir_firma", "quitar_firma"):
+        from rubrica import RubricaError, procesar
+
+        if accion == "quitar_firma":
+            u.firma_img = None
+            u.firma_img_at = None
+            db.session.commit()
+            flash("Rúbrica eliminada. Sus historias se imprimen sin rúbrica.", "info")
+            return redirect(url_for("perfil"))
+        archivo = request.files.get("firma")
+        try:
+            png = procesar(archivo.read() if archivo else b"")
+        except RubricaError as e:
+            flash(str(e), "danger")
+            return redirect(url_for("perfil"))
+        u.firma_img = png
+        u.firma_img_at = datetime.now()
+        db.session.commit()
+        flash("Rúbrica guardada. Ya aparece en sus historias firmadas, en pantalla y al imprimir.", "success")
+        return redirect(url_for("perfil"))
+
     if request.method == "POST":
         username = (request.form.get("username") or "").strip()
         password1 = request.form.get("password1") or ""
@@ -485,6 +507,21 @@ def perfil():
         return redirect(url_for("perfil"))
 
     return render_template("perfil.html", u=u)
+
+
+@app.route("/firma/<int:user_id>.png")
+@login_required
+def rubrica_img(user_id):
+    u = db.session.get(User, user_id)
+    if not u or not u.firma_img:
+        abort(404)
+    if not (current_user.is_admin or current_user.id == u.id
+            or (current_user.hospital or "") == (u.hospital or "")):
+        abort(403)
+    resp = make_response(u.firma_img)
+    resp.headers["Content-Type"] = "image/png"
+    resp.headers["Cache-Control"] = "private, max-age=86400"
+    return resp
 
 
 # ======================================================================

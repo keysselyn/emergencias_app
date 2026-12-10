@@ -1653,6 +1653,23 @@ def _logos(nombre_hospital: str | None):
     return logo_h, logo_r
 
 
+def _dibujar_rubrica(c, png, x0, x1, y_base, alto_max=30.0):
+    """Dibuja la rúbrica centrada en la columna de firma, apoyada sobre y_base."""
+    from reportlab.lib.utils import ImageReader
+
+    try:
+        img = ImageReader(BytesIO(png))
+        iw, ih = img.getSize()
+    except Exception:
+        return
+    ancho_max = (x1 - x0) - 6
+    esc = min(ancho_max / iw, alto_max / ih)
+    w, h = iw * esc, ih * esc
+    x = x0 + ((x1 - x0) - w) / 2
+    y = PAGE_H - y_base + 1.5
+    c.drawImage(img, x, y, width=w, height=h, mask="auto")
+
+
 class _Pluma:
     """Escribe sobre una página usando coordenadas arriba-izquierda."""
 
@@ -1910,12 +1927,8 @@ def generar_pdf(hc: HistoriaClinica) -> bytes:
     p.texto(medico_nombre, *P3_MEDICO, P3_FIRMAS_Y, size=8.5, centrado=True)
     p.texto(exequatur, *P3_EXEQUATUR, P3_FIRMAS_Y, size=8.5, centrado=True)
     if hc.firmada:
-        p.texto("Firmado electrónicamente", *P3_FIRMA, P3_FIRMAS_Y - 9, size=6.5,
-                centrado=True)
-        p.texto(
-            f"{hc.firmado_at:%d/%m/%Y %I:%M %p} · Cód. {codigo_verificacion(hc.firma_hash)}",
-            *P3_FIRMA, P3_FIRMAS_Y, size=6.5, centrado=True,
-        )
+        if hc.firmado_por and hc.firmado_por.firma_img:
+            _dibujar_rubrica(c, hc.firmado_por.firma_img, *P3_FIRMA, P3_FIRMAS_Y, alto_max=34.0)
     else:
         _overlay_borrador(c)
     c.showPage()

@@ -77,6 +77,10 @@ def _mysql_type_for_column(col):
         length = getattr(t, "length", None) or 255
         return f"VARCHAR({length})"
 
+    # Binario (imágenes)
+    if t.__class__.__name__.lower() in ("largebinary", "blob"):
+        return "MEDIUMBLOB"
+
     # Fallback
     return "VARCHAR(255)"
 

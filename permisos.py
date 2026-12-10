@@ -118,7 +118,7 @@ MODULOS_CREAR = {"medico", "gerente_emergencias"}
 #   registro diario, ni guardias, ni internamientos). En app.before_request.
 # ----------------------------------------------------------------------
 SOLO_SALA = FACTURACION | {"enfermera"}
-ENDPOINTS_SOLO_SALA = {"perfil", "logout", "login", "static", "manifest", "sw", "offline", "healthz"}
+ENDPOINTS_SOLO_SALA = {"perfil", "rubrica_img", "logout", "login", "static", "manifest", "sw", "offline", "healthz"}
 
 
 def solo_sala(u) -> bool:
