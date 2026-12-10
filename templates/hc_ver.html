@@ -252,6 +252,12 @@
         <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
       </div>
       <div class="modal-body">
+        {% if vitales_faltan %}
+          <div class="alert alert-danger small py-2">
+            <strong>No se puede firmar:</strong> faltan signos vitales ({{ vitales_faltan|join(', ') }}).
+            <a href="{{ url_for('hc.atender', hc_id=hc.id) }}#signos-vitales" class="alert-link">Completarlos</a>
+          </div>
+        {% endif %}
         {% if faltantes %}
           <div class="alert alert-warning small py-2">
             <strong>Campos vacíos:</strong> {{ faltantes|join(', ') }}.
@@ -271,7 +277,7 @@
       </div>
       <div class="modal-footer">
         <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancelar</button>
-        <button class="btn btn-success"><i class="bi bi-pen me-1"></i>Firmar</button>
+        <button class="btn btn-success" {% if vitales_faltan %}disabled{% endif %}><i class="bi bi-pen me-1"></i>Firmar</button>
       </div>
     </form>
   </div>

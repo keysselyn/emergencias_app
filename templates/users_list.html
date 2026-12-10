@@ -110,7 +110,7 @@
                 <i class="bi bi-hospital me-1"></i> Admin de hospital
               </span>
             {% endif %}
-              <span class="badge bg-info-subtle text-info-emphasis border border-info-subtle rounded-pill px-3">{{ ROLES.get(u.rol) or 'Sin rol' }}</span>
+              <span class="badge bg-info-subtle text-info-emphasis border border-info-subtle rounded-pill px-3">{{ ROLES.get(u.rol) or 'Sin rol' }}</span>{% if u.rol == 'medico' and not u.firma_img %} <a href="{{ url_for('usuarios_editar', u_id=u.id) }}#rubrica" class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle rounded-pill px-3 text-decoration-none">Sin rúbrica</a>{% endif %}
           </td>
           <td class="table-actions">
             <a href="{{ url_for('usuarios_editar', u_id=u.id) }}"
@@ -160,7 +160,7 @@
                   <i class="bi bi-hospital me-1"></i> Admin de hospital
                 </span>
               {% endif %}
-              <span class="badge bg-info-subtle text-info-emphasis border border-info-subtle rounded-pill px-3">{{ ROLES.get(u.rol) or 'Sin rol' }}</span>
+              <span class="badge bg-info-subtle text-info-emphasis border border-info-subtle rounded-pill px-3">{{ ROLES.get(u.rol) or 'Sin rol' }}</span>{% if u.rol == 'medico' and not u.firma_img %} <a href="{{ url_for('usuarios_editar', u_id=u.id) }}#rubrica" class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle rounded-pill px-3 text-decoration-none">Sin rúbrica</a>{% endif %}
             </div>
           </div>
         </div>

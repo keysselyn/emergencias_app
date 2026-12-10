@@ -1845,6 +1845,39 @@ def usuarios_nuevo():
     return render_template("user_form.html")
 
 
+@app.route("/usuarios/<int:u_id>/rubrica", methods=["POST"])
+@login_required
+@hospital_admin_required
+def usuarios_rubrica(u_id):
+    """El administrador sube (o quita) la rúbrica de un médico."""
+    from rubrica import RubricaError, procesar
+
+    u = User.query.get_or_404(u_id)
+    if not current_user.is_admin and u.hospital != current_user.hospital:
+        flash("No puedes editar usuarios de otros hospitales.", "danger")
+        return redirect(url_for("usuarios_list"))
+    volver = redirect(url_for("usuarios_editar", u_id=u.id) + "#rubrica")
+    if request.form.get("accion") == "quitar":
+        u.firma_img = None
+        u.firma_img_at = None
+        db.session.commit()
+        app.logger.info("Rúbrica de %s quitada por %s", u.username, current_user.username)
+        flash("Rúbrica eliminada.", "info")
+        return volver
+    archivo = request.files.get("firma")
+    try:
+        png = procesar(archivo.read() if archivo else b"")
+    except RubricaError as e:
+        flash(str(e), "danger")
+        return volver
+    u.firma_img = png
+    u.firma_img_at = datetime.now()
+    db.session.commit()
+    app.logger.info("Rúbrica de %s subida por %s", u.username, current_user.username)
+    flash(f"Rúbrica de {u.nombre or u.username} guardada. Ya aparece en sus historias firmadas.", "success")
+    return volver
+
+
 @app.route("/usuarios/editar/<int:u_id>", methods=["GET", "POST"])
 @login_required
 @hospital_admin_required

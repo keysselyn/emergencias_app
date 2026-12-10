@@ -1003,6 +1003,11 @@ def atender(hc_id):
     db.session.commit()
 
     if request.form.get("accion") == "firmar":
+        falta = _vitales_faltantes(d)
+        if falta:
+            flash("Historia guardada, pero no se puede firmar sin signos vitales completos. "
+                  "Falta: " + ", ".join(falta) + ".", "danger")
+            return redirect(url_for("hc.atender", hc_id=hc.id) + "#signos-vitales")
         return redirect(url_for("hc.ver", hc_id=hc.id, firmar=1))
     flash("Historia guardada.", "success")
     return redirect(url_for("hc.atender", hc_id=hc.id))
@@ -1141,6 +1146,7 @@ def ver(hc_id):
         integridad=integridad,
         codigo=codigo_verificacion(hc.firma_hash),
         faltantes=_faltantes(d),
+        vitales_faltan=_vitales_faltantes(d),
         versiones=versiones,
         codigo_verificacion=codigo_verificacion,
         p_llenar=P.puede_llenar(current_user, hc),
@@ -1163,6 +1169,17 @@ def ver(hc_id):
     )
 
 
+VITALES_OBLIGATORIOS = (
+    ("ta_sis", "TA sistólica"), ("ta_dia", "TA diastólica"), ("fc", "FC"),
+    ("fr", "FR"), ("temp", "temperatura"), ("sao2", "SaO2"),
+)
+
+
+def _vitales_faltantes(d: dict) -> list[str]:
+    """Signos vitales obligatorios para firmar (desde 2026-12-10)."""
+    return [et for k, et in VITALES_OBLIGATORIOS if not str(d.get(k) or "").strip()]
+
+
 def _faltantes(d: dict) -> list[str]:
     """Campos mínimos recomendados antes de firmar (aviso, no bloqueo)."""
     f = []
@@ -1170,8 +1187,9 @@ def _faltantes(d: dict) -> list[str]:
         f.append("Motivo de consulta")
     if not d.get("hea"):
         f.append("Historia de la enfermedad actual")
-    if not any(d.get(k) for k in ("ta_sis", "fc", "fr", "temp", "sao2")):
-        f.append("Signos vitales")
+    vf = _vitales_faltantes(d)
+    if vf:
+        f.append("Signos vitales (" + ", ".join(vf) + ")")
     if not d.get("diagnosticos"):
         f.append("Diagnósticos")
     if not d.get("destino"):
@@ -1197,6 +1215,11 @@ def firmar(hc_id):
         db.session.commit()
         flash("Contraseña incorrecta. La historia no fue firmada.", "danger")
         return redirect(url_for("hc.ver", hc_id=hc.id, firmar=1))
+    falta = _vitales_faltantes(_datos(hc))
+    if falta:
+        flash("No se puede firmar sin signos vitales completos. Falta: "
+              + ", ".join(falta) + ".", "danger")
+        return redirect(url_for("hc.atender", hc_id=hc.id) + "#signos-vitales")
 
     refirma = hc.estado == "correccion"
     ahora = now_local_naive().replace(microsecond=0)
