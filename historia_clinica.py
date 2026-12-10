@@ -609,6 +609,127 @@ def tablero():
         atrasada=lambda h: h in atrasadas,
         p_reasignar=P.puede_reasignar(current_user),
         p_panel=P.ve_panel_medicos(current_user),
+        p_auditoria=P.ve_auditoria_expedientes(current_user),
+    )
+
+
+# Lo que se revisa en una historia firmada para evitar glosas: (clave, etiqueta)
+FALTAS_GLOSA = [
+    ("documento", "Cédula / documento"),
+    ("nss", "NSS"),
+    ("motivo", "Motivo de consulta"),
+    ("hea", "Historia de la enfermedad"),
+    ("ta", "TA"),
+    ("fc", "FC"),
+    ("fr", "FR"),
+    ("temp", "Temperatura"),
+    ("sao2", "SaO2"),
+    ("examen", "Examen físico"),
+    ("diagnosticos", "Diagnósticos"),
+    ("manejo", "Manejo / tratamiento"),
+    ("destino", "Destino"),
+    ("exequatur", "Exequátur"),
+    ("rubrica", "Rúbrica del médico"),
+]
+ETIQUETA_FALTA = dict(FALTAS_GLOSA)
+
+
+def _faltas_glosa(hc, d: dict) -> list[str]:
+    """Claves de FALTAS_GLOSA que le faltan a la historia."""
+    vacio = lambda v: not (v.strip() if isinstance(v, str) else v)
+    f = []
+    if vacio(d.get("documento") or hc.paciente_documento):
+        f.append("documento")
+    if _ars(hc)[0] != "sin-seguro" and vacio(d.get("nss")):
+        f.append("nss")
+    if vacio(d.get("motivos")) and vacio(d.get("motivo_otro")):
+        f.append("motivo")
+    if vacio(d.get("hea")):
+        f.append("hea")
+    if vacio(d.get("ta_sis")) or vacio(d.get("ta_dia")):
+        f.append("ta")
+    for k in ("fc", "fr", "temp", "sao2"):
+        if vacio(d.get(k)):
+            f.append(k)
+    if all(vacio(d.get(k)) for k, _, _ in EXAMEN_FISICO):
+        f.append("examen")
+    for k in ("diagnosticos", "manejo", "destino"):
+        if vacio(d.get(k)):
+            f.append(k)
+    if vacio(hc.firma_exequatur):
+        f.append("exequatur")
+    if not (hc.firmado_por and hc.firmado_por.firma_img):
+        f.append("rubrica")
+    return f
+
+
+@bp.route("/auditoria")
+@login_required
+def auditoria_expedientes():
+    """Historias firmadas incompletas: qué le falta a cada una, para evitar glosas."""
+    if not P.ve_auditoria_expedientes(current_user):
+        return _denegar("Su rol no tiene acceso a la auditoría de expedientes.")
+    hoy = now_local_naive().date()
+    desde = _parse_date(request.args.get("desde")) or hoy.replace(day=1)
+    hasta = _parse_date(request.args.get("hasta")) or hoy
+    if hasta < desde:
+        desde, hasta = hasta, desde
+    f_falta = request.args.get("falta") if request.args.get("falta") in ETIQUETA_FALTA else ""
+    f_ars = (request.args.get("ars") or "").strip()
+    f_medico = request.args.get("medico", type=int)
+    todas = request.args.get("todas") == "1"
+    pag = max(1, request.args.get("pag", 1, type=int) or 1)
+
+    base = HistoriaClinica.query.filter(
+        HistoriaClinica.estado == "firmada",
+        HistoriaClinica.llegada_at >= datetime.combine(desde, datetime.min.time()),
+        HistoriaClinica.llegada_at < datetime.combine(hasta + timedelta(days=1), datetime.min.time()),
+    )
+    scope = _scope_hospital()
+    if scope:
+        base = base.filter(HistoriaClinica.hospital == scope)
+    historias = base.order_by(HistoriaClinica.llegada_at.desc()).all()
+
+    filas = [(h, _faltas_glosa(h, _datos(h))) for h in historias]
+    # Opciones de filtro (sobre el período completo)
+    medicos = {}
+    ars_cnt: dict[str, list] = {}
+    for h, _ in filas:
+        if h.firmado_por_id:
+            medicos[h.firmado_por_id] = h.firma_nombre or "—"
+        k, n = _ars(h)
+        ars_cnt.setdefault(k, [n, 0])[1] += 1
+    if f_ars:
+        filas = [(h, f) for h, f in filas if _ars(h)[0] == f_ars]
+    if f_medico:
+        filas = [(h, f) for h, f in filas if h.firmado_por_id == f_medico]
+    total = len(filas)
+    incompletas = [(h, f) for h, f in filas if f]
+    conteo = {k: sum(1 for _, f in incompletas if k in f) for k, _ in FALTAS_GLOSA}
+    lista = filas if todas else incompletas
+    if f_falta:
+        lista = [(h, f) for h, f in lista if f_falta in f]
+
+    por_pag = 50
+    paginas = max(1, -(-len(lista) // por_pag))
+    pag = min(pag, paginas)
+    params = {"desde": desde.isoformat(), "hasta": hasta.isoformat(), "falta": f_falta or None,
+              "ars": f_ars or None, "medico": f_medico or None, "todas": "1" if todas else None}
+
+    def enlace(**cambios):
+        p = {**params, "pag": None, **cambios}
+        return url_for("hc.auditoria_expedientes", **{k: v for k, v in p.items() if v})
+
+    return render_template(
+        "hc_auditoria.html",
+        filas=lista[(pag - 1) * por_pag: pag * por_pag],
+        n_lista=len(lista), total=total, n_incompletas=len(incompletas),
+        conteo=conteo, FALTAS_GLOSA=FALTAS_GLOSA, ETIQUETA_FALTA=ETIQUETA_FALTA,
+        desde=desde, hasta=hasta, f_falta=f_falta, f_ars=f_ars, f_medico=f_medico, todas=todas,
+        medicos=sorted(medicos.items(), key=lambda x: x[1]),
+        ars_lista=sorted(((k, v[0], v[1]) for k, v in ars_cnt.items()), key=lambda x: (-x[2], x[1])),
+        ars_de=lambda h: _ars(h)[1], pag=pag, paginas=paginas, enlace=enlace,
+        p_corregir=P.puede_corregir_firmada(current_user),
     )
 
 

@@ -346,6 +346,11 @@ def ve_panel_medicos(u) -> bool:
     return rol(u) in SUPERVISION or _es_admin(u) or es_medico(u)
 
 
+def ve_auditoria_expedientes(u) -> bool:
+    """Revisión de historias firmadas incompletas (para evitar glosas)."""
+    return rol(u) in SUPERVISION or rol(u) == "encargado_facturacion" or _es_admin(u)
+
+
 def historia_atrasada(hc, ahora=None) -> bool:
     """Historia sin firmar que viene de una guardia que ya terminó."""
     if hc.estado not in ("espera", "atencion", "correccion") or not hc.medico_id:

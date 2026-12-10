@@ -1,0 +1,125 @@
+{% extends "base.html" %}
+{% block title %}Auditoría de expedientes{% endblock %}
+
+{% block content %}
+<style>
+  .num { font-variant-numeric: tabular-nums; font-weight: 600; }
+  .falta { font-weight: 500; }
+  .falta.sel { outline: 2px solid var(--bs-danger); }
+</style>
+
+<div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+  <div>
+    <h4 class="mb-0"><i class="bi bi-clipboard-check me-1"></i> Auditoría de expedientes</h4>
+    <div class="text-muted small">Historias firmadas a las que les falta información que las aseguradoras pueden glosar.</div>
+  </div>
+  <a href="{{ url_for('hc.tablero') }}" class="btn btn-sm btn-outline-secondary">Sala</a>
+</div>
+
+<form method="get" class="row g-2 align-items-end mb-3">
+  {% if f_falta %}<input type="hidden" name="falta" value="{{ f_falta }}">{% endif %}
+  <div class="col-6 col-md-2">
+    <label class="form-label small mb-0">Desde (llegada)</label>
+    <input type="date" name="desde" value="{{ desde.isoformat() }}" class="form-control form-control-sm">
+  </div>
+  <div class="col-6 col-md-2">
+    <label class="form-label small mb-0">Hasta</label>
+    <input type="date" name="hasta" value="{{ hasta.isoformat() }}" class="form-control form-control-sm">
+  </div>
+  <div class="col-6 col-md-3">
+    <label class="form-label small mb-0">Aseguradora</label>
+    <select name="ars" class="form-select form-select-sm">
+      <option value="">Todas</option>
+      {% for k, n, c in ars_lista %}<option value="{{ k }}" {% if k == f_ars %}selected{% endif %}>{{ n }} ({{ c }})</option>{% endfor %}
+    </select>
+  </div>
+  <div class="col-6 col-md-3">
+    <label class="form-label small mb-0">Médico que firmó</label>
+    <select name="medico" class="form-select form-select-sm">
+      <option value="">Todos</option>
+      {% for mid, n in medicos %}<option value="{{ mid }}" {% if mid == f_medico %}selected{% endif %}>{{ n }}</option>{% endfor %}
+    </select>
+  </div>
+  <div class="col-12 col-md-2 d-flex gap-2 align-items-center">
+    <div class="form-check small mb-0">
+      <input class="form-check-input" type="checkbox" name="todas" value="1" id="chkTodas" {% if todas %}checked{% endif %}>
+      <label class="form-check-label" for="chkTodas">Incluir completas</label>
+    </div>
+    <button class="btn btn-sm btn-primary ms-auto">Filtrar</button>
+  </div>
+</form>
+
+<div class="row g-2 mb-3">
+  {% set completas = total - n_incompletas %}
+  {% for label, val, color in [('Firmadas en el período', total, 'primary'), ('Incompletas', n_incompletas, 'danger'), ('Completas', completas, 'success'), ('% completas', ((completas * 100 / total)|round|int if total else 0)|string + ' %', 'secondary')] %}
+  <div class="col-3">
+    <div class="card h-100"><div class="card-body py-2 px-2">
+      <div class="small text-muted text-truncate">{{ label }}</div>
+      <div class="fs-4 num text-{{ color }}">{{ val }}</div>
+    </div></div>
+  </div>
+  {% endfor %}
+</div>
+
+<div class="mb-2 small text-muted">Toque lo que falta para ver sólo esas historias:</div>
+<div class="d-flex flex-wrap gap-2 mb-3">
+  <a href="{{ enlace(falta=None) }}" class="btn btn-sm {{ 'btn-primary' if not f_falta else 'btn-outline-secondary' }}">
+    Todas <span class="badge bg-light text-dark ms-1">{{ n_incompletas }}</span>
+  </a>
+  {% for k, et in FALTAS_GLOSA if conteo[k] %}
+  <a href="{{ enlace(falta=k) }}" class="btn btn-sm {{ 'btn-danger' if f_falta == k else 'btn-outline-danger' }}">
+    {{ et }} <span class="badge {{ 'bg-light text-dark' if f_falta == k else 'bg-danger' }} ms-1">{{ conteo[k] }}</span>
+  </a>
+  {% endfor %}
+</div>
+
+{% if not filas %}
+  <div class="alert alert-success"><i class="bi bi-check2-circle me-1"></i>
+    {% if total %}No hay historias incompletas con este filtro.{% else %}No hay historias firmadas en este período.{% endif %}
+  </div>
+{% else %}
+<div class="card">
+  <div class="table-responsive">
+    <table class="table table-sm table-hover align-middle mb-0 table-movil">
+      <thead class="table-light">
+        <tr><th>Llegada</th><th>Paciente</th><th>Aseguradora</th><th>Firmó</th><th>Le falta</th><th class="text-end"></th></tr>
+      </thead>
+      <tbody>
+      {% for h, faltas in filas %}
+        <tr>
+          <td class="small text-nowrap">{{ h.llegada_at.strftime('%d/%m/%Y %I:%M %p').lower() }}</td>
+          <td><div class="fw-semibold">{{ h.paciente_nombre }}</div><div class="small text-muted">Exp. {{ h.expediente or '—' }}</div></td>
+          <td class="small">{{ ars_de(h) }}</td>
+          <td class="small">{{ h.firma_nombre }}</td>
+          <td>
+            {% if faltas %}
+              {% for k in faltas %}<span class="badge bg-danger-subtle text-danger-emphasis border border-danger-subtle falta me-1 mb-1 {{ 'sel' if k == f_falta }}">{{ ETIQUETA_FALTA[k] }}</span>{% endfor %}
+            {% else %}
+              <span class="badge bg-success-subtle text-success-emphasis border border-success-subtle">Completa</span>
+            {% endif %}
+          </td>
+          <td class="text-end text-nowrap">
+            <a href="{{ url_for('hc.ver', hc_id=h.id) }}" class="btn btn-sm btn-outline-primary" title="Ver"><i class="bi bi-eye"></i></a>
+            {% if p_corregir and faltas %}
+            <a href="{{ url_for('hc.corregir_firmada', hc_id=h.id) }}" class="btn btn-sm btn-outline-warning" title="Corregir (conserva la firma)"><i class="bi bi-pencil-square"></i></a>
+            {% endif %}
+          </td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% if paginas > 1 %}
+<nav class="mt-2 d-flex align-items-center gap-2 small">
+  <a class="btn btn-sm btn-outline-secondary {{ 'disabled' if pag == 1 }}" href="{{ enlace(pag=pag-1) }}">‹ Anterior</a>
+  <span>Página {{ pag }} de {{ paginas }} · {{ n_lista }} historias</span>
+  <a class="btn btn-sm btn-outline-secondary {{ 'disabled' if pag == paginas }}" href="{{ enlace(pag=pag+1) }}">Siguiente ›</a>
+</nav>
+{% endif %}
+<div class="small text-muted mt-2">
+  La rúbrica y el exequátur se cargan en el perfil del médico (Usuarios). Los demás datos se completan con
+  «Corregir (conserva la firma)», usando lo que consta en la hoja de triaje o de enfermería.
+</div>
+{% endif %}
+{% endblock %}
