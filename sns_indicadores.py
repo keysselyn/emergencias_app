@@ -329,9 +329,6 @@ def borrador(hc: HistoriaClinica, d: dict, cat: dict) -> dict:
         ini += timedelta(days=1)
     if fin and ini and fin < ini:
         fin += timedelta(days=1)
-    egreso = hc.firmado_at or now_local_naive()
-    if fin and egreso < fin:
-        egreso = fin
     anios, meses = _edad(d, llegada or now_local_naive())
 
     motivos = d.get("motivos") or []
@@ -358,6 +355,8 @@ def borrador(hc: HistoriaClinica, d: dict, cat: dict) -> dict:
             dest = v
             break
 
+    disc = EGRESO_SNS.get(d.get("destino"), 3)
+    egreso = egreso_sugerido(fin, hc.firmado_at, hc.prioridad, dest, disc)
     diag = sugerir_diagnostico(d.get("diagnosticos") or "", cat)
     return {
         "p_name": (hc.paciente_nombre or "").strip(),
@@ -377,8 +376,18 @@ def borrador(hc: HistoriaClinica, d: dict, cat: dict) -> dict:
         "diag_candidatos": diag["candidatos"],
         "dest_id": dest,
         "discharge": egreso.strftime("%Y-%m-%dT%H:%M"),
-        "disc_id": EGRESO_SNS.get(d.get("destino"), 3),
+        "disc_id": disc,
     }
+
+
+def egreso_sugerido(fin, firma, prioridad, dest: int, disc: int) -> datetime:
+    """Egreso para el SNS. En observación (destino en sala 1) o ingreso (razón de
+    egreso 1): la hora de la firma, como siempre. En lo demás: fin del triaje + 2 h
+    en prioridad I y II (rojo y naranja), + 1 h en el resto."""
+    if fin and dest != 1 and disc != 1:
+        return fin + timedelta(hours=2 if prioridad in (1, 2) else 1)
+    egreso = firma or now_local_naive()
+    return fin if fin and egreso < fin else egreso
 
 
 # ----------------------------------------------------------------------
@@ -641,6 +650,76 @@ def validar(form, cat: dict, hosp: Hospital | None) -> tuple[dict | None, list]:
 
 
 # ======================================================================
+#   ENVÍO AUTOMÁTICO
+# ======================================================================
+def subir_automatico(hosp: Hospital, ahora: bool = False) -> dict:
+    """Sube las historias firmadas del hospital desde que se encendió el envío
+    automático (con ``ahora``, botón «Subir ahora»: aunque esté apagado), si el
+    sistema pudo clasificar su diagnóstico en el CIE-10 del SNS y pasan la
+    validación (p. ej. que el egreso ya no sea futuro). Las demás quedan en
+    «Por subir» para revisarlas a mano. Reintenta también las pendientes.
+    Sólo mira lo firmado en la última semana."""
+    from historia_clinica import _audit, _datos
+
+    r = {"subidas": 0, "omitidas": 0, "fallidas": 0}
+    if not hosp or (not hosp.sns_automatico_desde and not ahora) or not configurada():
+        return r
+
+    pendientes = (SnsEnvio.query.filter(SnsEnvio.estado == "pendiente", SnsEnvio.payload.isnot(None),
+                                        SnsEnvio.hospital == hosp.nombre)
+                  .order_by(SnsEnvio.id).limit(200).all())
+    for env in pendientes:
+        ok = _intentar(env)
+        db.session.commit()
+        if ok:
+            r["subidas"] += 1
+            continue
+        r["fallidas"] += 1
+        if env.estado == "pendiente":  # sin conexión: en la próxima vuelta
+            return r
+
+    semana = now_local_naive() - timedelta(days=7)
+    desde = max(hosp.sns_automatico_desde or semana, semana)
+    cat = catalogos()
+    historias = (HistoriaClinica.query
+                 .filter(HistoriaClinica.estado == "firmada", HistoriaClinica.hospital == hosp.nombre,
+                         HistoriaClinica.firmado_at >= desde)
+                 .outerjoin(SnsEnvio, SnsEnvio.historia_id == HistoriaClinica.id)
+                 .filter(SnsEnvio.id.is_(None))
+                 .order_by(HistoriaClinica.firmado_at.asc()).all())
+    for hc in historias:
+        v = borrador(hc, _datos(hc), cat)
+        meses = int(v.get("p_age_mth") or 0)
+        v["edad"], v["edad_periodo"] = (meses, "meses") if meses and not v.get("p_age_yr") else (v.get("p_age_yr"), "anios")
+        payload, errores = validar(v, cat, hosp) if v.get("diag_pri_cd") else (None, ["sin diagnóstico"])
+        if errores:
+            r["omitidas"] += 1
+            continue
+        env = SnsEnvio(historia_id=hc.id, hospital=hc.hospital, payload=json.dumps(payload, ensure_ascii=False))
+        db.session.add(env)
+        ok = _intentar(env)
+        _audit(hc, "sns_envio", "Subida al SNS (automático)" if ok else f"SNS: {env.estado} — {env.ultimo_error}")
+        db.session.commit()
+        if ok:
+            r["subidas"] += 1
+            continue
+        r["fallidas"] += 1
+        if env.estado == "pendiente":
+            break
+    return r
+
+
+@bp.cli.command("enviar")
+def enviar_cli():
+    """Envío automático al SNS de todos los hospitales que lo tienen encendido.
+    Para el cron, cada 30 minutos:  flask --app app sns enviar"""
+    for hosp in Hospital.query.filter(Hospital.activo.is_(True), Hospital.sns_automatico_desde.isnot(None)).all():
+        with current_app.test_request_context():  # la bitácora lee usuario e IP de la petición
+            r = subir_automatico(hosp)
+        print(f"{hosp.nombre}: {r['subidas']} subida(s), {r['omitidas']} para revisar a mano, {r['fallidas']} sin subir.")
+
+
+# ======================================================================
 #   VISTAS
 # ======================================================================
 def _requiere_sns():
@@ -838,6 +917,29 @@ def diagnostico_ia(hc_id):
     return jsonify(ok=True, **r)
 
 
+@bp.route("/subir_ahora", methods=["POST"])
+@login_required
+def subir_ahora():
+    """Botón «Subir ahora»: lo mismo que el envío automático, en este momento."""
+    _requiere_sns()
+    if not configurada():
+        flash("La clave del SNS aún no está configurada en el servidor.", "warning")
+        return redirect(url_for("sns.lista"))
+    nombre = request.form.get("hospital") if current_user.is_admin else current_user.hospital
+    hosp = _hospital_obj(nombre)
+    if not hosp:
+        flash("Seleccione un hospital.", "danger")
+        return redirect(url_for("sns.lista"))
+    r = subir_automatico(hosp, ahora=True)
+    texto = f"{r['subidas']} historia(s) subidas al SNS"
+    if r["omitidas"]:
+        texto += f"; {r['omitidas']} quedan para revisar a mano (sin diagnóstico clasificable o con datos por corregir)"
+    if r["fallidas"]:
+        texto += f"; {r['fallidas']} no se pudieron subir (vea su estado)"
+    flash(texto + ".", "warning" if r["fallidas"] else "success")
+    return redirect(url_for("sns.lista"))
+
+
 @bp.route("/reintentar", methods=["POST"])
 @login_required
 def reintentar():
@@ -910,6 +1012,11 @@ def configurar():
     except (TypeError, ValueError):
         flash("La región y el hospital del SNS deben ser números (p. ej. 5 y 191).", "danger")
         return redirect(url_for("sns.lista"))
+    # Al encender el envío automático se anota la hora: sólo se suben solas las firmadas desde entonces.
+    if request.form.get("automatico"):
+        hosp.sns_automatico_desde = hosp.sns_automatico_desde or now_local_naive()
+    else:
+        hosp.sns_automatico_desde = None
     db.session.commit()
-    flash("Códigos del SNS guardados.", "success")
+    flash("Configuración del SNS guardada.", "success")
     return redirect(url_for("sns.lista"))

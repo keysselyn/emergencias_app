@@ -114,6 +114,8 @@ class Hospital(db.Model):
     # Plataforma Indicadores SNS: códigos de región y hospital (p. ej. 5 y 191)
     sns_region_id = db.Column(db.Integer, nullable=True)
     sns_hospital_id = db.Column(db.Integer, nullable=True)
+    # Envío automático al SNS encendido desde (vacío = apagado)
+    sns_automatico_desde = db.Column(db.DateTime, nullable=True)
 
     __table_args__ = {
         "mysql_engine": "InnoDB",

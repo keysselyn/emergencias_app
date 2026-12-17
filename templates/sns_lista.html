@@ -13,6 +13,10 @@
       <button class="btn btn-warning"><i class="bi bi-arrow-repeat me-1"></i> Reintentar pendientes ({{ conteo_pend }})</button>
     </form>
     {% endif %}
+    <form method="post" action="{{ url_for('sns.subir_ahora') }}" onsubmit="return confirm('¿Subir ahora al SNS las historias firmadas de los últimos 7 días que el sistema pueda clasificar? Las demás quedan para revisar a mano.')">
+      {% if current_user.is_admin and hosp %}<input type="hidden" name="hospital" value="{{ hosp.nombre }}">{% endif %}
+      <button class="btn btn-primary" title="Sube las firmadas con diagnóstico clasificable y egreso ya cumplido"><i class="bi bi-send me-1"></i> Subir ahora</button>
+    </form>
     <form method="post" action="{{ url_for('sns.actualizar_catalogos') }}">
       <button class="btn btn-outline-secondary" title="Descarga las listas vigentes del SNS">
         <i class="bi bi-cloud-download me-1"></i> Actualizar catálogos
@@ -60,6 +64,12 @@
         <input name="sns_hospital_id" class="form-control" inputmode="numeric" value="{{ hosp.sns_hospital_id if hosp and hosp.sns_hospital_id else '' }}" placeholder="191">
       </div>
       <div class="col-12 col-md-2"><button class="btn btn-primary w-100">Guardar</button></div>
+      <div class="col-12">
+        <div class="form-check">
+          <input class="form-check-input" type="checkbox" name="automatico" value="1" id="snsAuto" {% if hosp and hosp.sns_automatico_desde %}checked{% endif %}>
+          <label class="form-check-label small" for="snsAuto"><b>Subir solas las historias firmadas</b> — cada 30 minutos se suben las firmadas desde que se encienda, si el sistema pudo clasificar el diagnóstico en el CIE-10 del SNS. Las demás quedan en «Por subir» para revisarlas a mano.</label>
+        </div>
+      </div>
       <div class="col-12 small text-muted">
         Son los números que aparecen en la plataforma: «5 - R5 Valdesia» y «191 - HOSPITAL MUNICIPAL LOS CACAOS».
         Catálogos: {{ cat_actualizado or 'copia incluida (sin diagnósticos secundarios; pulse Actualizar catálogos)' }}.
@@ -107,7 +117,7 @@
           <i class="bi bi-ui-checks me-1"></i> Revisar y enviar
         </a>
       {% elif env.enviado_at %}
-        <span class="small text-muted">{{ env.enviado_at.strftime('%d/%m %I:%M %p') }}</span>
+        <span class="small text-muted">{{ env.enviado_at.strftime('%d/%m %I:%M %p') }}{% if env.estado == 'enviado' and not env.revisado_por_id %} · automático{% endif %}</span>
       {% endif %}
     </div>
   </div>
