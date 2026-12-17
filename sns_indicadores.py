@@ -679,7 +679,7 @@ def subir_automatico(hosp: Hospital, ahora: bool = False) -> dict:
             return r
 
     semana = now_local_naive() - timedelta(days=7)
-    desde = max(hosp.sns_automatico_desde or semana, semana)
+    desde = semana if ahora else max(hosp.sns_automatico_desde or semana, semana)
     cat = catalogos()
     historias = (HistoriaClinica.query
                  .filter(HistoriaClinica.estado == "firmada", HistoriaClinica.hospital == hosp.nombre,
