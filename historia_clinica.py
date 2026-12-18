@@ -220,7 +220,7 @@ CAMPOS_MEDICO_LISTA = ["motivos", "origen", "labs", "imagenes", "procedimientos"
 
 # Datos personales que auditoría/gerencia completan al corregir una historia firmada
 CAMPOS_PERSONALES_CORRECCION = [
-    ("documento", "Cédula / Pasaporte / NUI"), ("nombre", "Nombre completo"), ("apodo", "Apodo"),
+    ("nombre", "Nombre completo"), ("documento", "Cédula / Pasaporte / NUI"), ("apodo", "Apodo"),
     ("sexo", "Sexo"), ("fecha_nacimiento", "Fecha de nacimiento"), ("edad", "Edad"),
     ("aseguradora", "Aseguradora"), ("nss", "NSS"), ("telefono", "Teléfono"),
     ("nacionalidad", "Nacionalidad"), ("direccion", "Dirección"),

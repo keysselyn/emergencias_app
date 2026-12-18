@@ -114,7 +114,7 @@
         <div class="row g-2 mt-1">
           {% for k, etiqueta in CAMPOS_PERSONALES_CORRECCION %}
           {% set v = d.get(k) or (hc.paciente_documento if k == 'documento' else '') or '' %}
-          <div class="{{ 'col-md-8 col-12' if k == 'direccion' else ('col-md-5 col-12' if k == 'nombre' else 'col-md-3 col-6') }}">
+          <div class="{{ {'nombre': 'col-md-6 col-12', 'documento': 'col-md-3 col-6', 'apodo': 'col-md-3 col-6', 'nss': 'col-md-4 col-6', 'telefono': 'col-md-4 col-6', 'nacionalidad': 'col-md-4 col-12', 'direccion': 'col-12'}.get(k, 'col-md-3 col-6') }}">
             <label class="form-label small mb-0 {% if k in faltas_glosa %}text-danger fw-semibold{% endif %}" for="corr_{{ k }}">{{ etiqueta }}{% if k in faltas_glosa %} · falta{% endif %}</label>
             {% if k == 'sexo' %}
             <select class="form-select" id="corr_sexo" name="sexo">
@@ -130,7 +130,6 @@
           {% endfor %}
         </div>
       </details>
-      </div>
     </div>
   </div>
 {% endif %}
