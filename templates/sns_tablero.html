@@ -1,0 +1,106 @@
+{% extends "base.html" %}
+{% block title %}Tablero SNS{% endblock %}
+
+{% macro duracion(min) -%}
+  {%- if min is none -%}—{%- elif min < 60 -%}{{ min|round|int }} <small>min</small>
+  {%- else -%}{{ (min // 60)|int }} <small>h</small> {{ '%02d'|format((min % 60)|round|int) }} <small>min</small>{%- endif -%}
+{%- endmacro %}
+
+{% macro barras(titulo, icono, filas, vacio='Sin datos en el periodo') %}
+<div class="col-12 col-lg-6">
+  <div class="tb-card h-100">
+    <div class="tb-titulo"><i class="bi {{ icono }}"></i> {{ titulo }}</div>
+    {% for f in filas %}
+      <div class="tb-fila">
+        <div class="tb-nombre" title="{{ f.nombre }}">{{ f.nombre }}</div>
+        <div class="tb-pista"><div class="tb-barra" style="width: {{ [f.pct, 2]|max }}%;{% if f.color %} background: {{ f.color }};{% endif %}"></div></div>
+        <div class="tb-n">{{ f.n }}</div>
+      </div>
+    {% else %}
+      <div class="text-muted small py-3">{{ vacio }}</div>
+    {% endfor %}
+  </div>
+</div>
+{% endmacro %}
+
+{% block content %}
+<style>
+  .tb-card { background: var(--bs-body-bg); border: 1px solid var(--bs-border-color); border-radius: 14px; padding: 1rem 1.1rem; }
+  .tb-titulo { font-weight: 600; font-size: .9rem; margin-bottom: .75rem; color: var(--bs-emphasis-color); }
+  .tb-titulo i { color: #0d9488; margin-right: .25rem; }
+  .tb-kpi .tb-valor { font-size: 1.9rem; font-weight: 700; line-height: 1.1; color: var(--bs-emphasis-color); }
+  .tb-kpi .tb-valor small { font-size: .9rem; font-weight: 500; color: var(--bs-secondary-color); }
+  .tb-kpi .tb-etiqueta { font-size: .78rem; color: var(--bs-secondary-color); text-transform: uppercase; letter-spacing: .03em; }
+  .tb-kpi.tb-principal { background: linear-gradient(135deg, #0d9488, #0f766e); border: 0; }
+  .tb-kpi.tb-principal .tb-valor, .tb-kpi.tb-principal .tb-etiqueta, .tb-kpi.tb-principal small { color: #fff !important; }
+  .tb-fila { display: grid; grid-template-columns: minmax(0, 40%) 1fr 2.5rem; align-items: center; gap: .6rem; padding: .22rem 0; font-size: .85rem; }
+  .tb-nombre { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tb-pista { background: var(--bs-tertiary-bg); border-radius: 6px; height: .7rem; overflow: hidden; }
+  .tb-barra { background: #14b8a6; height: 100%; border-radius: 6px; }
+  .tb-n { text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .tb-dias { display: flex; align-items: flex-end; gap: 2px; height: 120px; }
+  .tb-dia { flex: 1; background: #99f6e4; border-radius: 3px 3px 0 0; min-height: 2px; }
+  .tb-dia:hover { background: #0d9488; }
+  .tb-ejes { display: flex; justify-content: space-between; font-size: .72rem; color: var(--bs-secondary-color); margin-top: .3rem; }
+</style>
+
+<div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+  <div>
+    <h4 class="mb-0"><i class="bi bi-bar-chart-line me-1"></i> Tablero SNS</h4>
+    <div class="text-muted small">
+      Lo subido al SNS {% if hospital %}de {{ hospital }}{% else %}de todos los hospitales{% endif %},
+      del {{ desde.strftime('%d/%m/%Y') }} al {{ hasta.strftime('%d/%m/%Y') }} (por fecha de llegada)
+    </div>
+  </div>
+  <form method="get" class="d-flex flex-wrap gap-2">
+    {% if hospitales %}
+    <select name="hospital" class="form-select form-select-sm" style="width:auto" onchange="this.form.submit()">
+      <option value="">Todos los hospitales</option>
+      {% for h in hospitales %}<option {% if h == hospital %}selected{% endif %}>{{ h }}</option>{% endfor %}
+    </select>
+    {% endif %}
+    <div class="btn-group btn-group-sm">
+      {% for d in (7, 30, 60, 90) %}
+        <button name="dias" value="{{ d }}" class="btn {% if d == dias %}btn-primary{% else %}btn-outline-secondary{% endif %}">{{ d }} días</button>
+      {% endfor %}
+    </div>
+    <a href="{{ url_for('sns.lista') }}" class="btn btn-sm btn-outline-secondary"><i class="bi bi-list-ul me-1"></i> Historias</a>
+  </form>
+</div>
+
+<div class="row g-3 mb-3">
+  <div class="col-6 col-lg"><div class="tb-card tb-kpi tb-principal h-100">
+    <div class="tb-etiqueta">Registros subidos</div><div class="tb-valor">{{ t.total }}</div>
+  </div></div>
+  <div class="col-6 col-lg"><div class="tb-card tb-kpi h-100">
+    <div class="tb-etiqueta">Promedio por día</div><div class="tb-valor">{{ t.por_dia_prom }}</div>
+  </div></div>
+  <div class="col-6 col-lg"><div class="tb-card tb-kpi h-100">
+    <div class="tb-etiqueta">Llegada a triaje</div><div class="tb-valor">{{ duracion(t.a_triaje) }}</div>
+  </div></div>
+  <div class="col-6 col-lg"><div class="tb-card tb-kpi h-100">
+    <div class="tb-etiqueta">Duración del triaje</div><div class="tb-valor">{{ duracion(t.triaje) }}</div>
+  </div></div>
+  <div class="col-12 col-lg"><div class="tb-card tb-kpi h-100">
+    <div class="tb-etiqueta">Estancia en emergencia</div><div class="tb-valor">{{ duracion(t.estancia) }}</div>
+  </div></div>
+</div>
+
+<div class="tb-card mb-3">
+  <div class="tb-titulo"><i class="bi bi-calendar3"></i> Registros por día</div>
+  <div class="tb-dias">
+    {% for d in t.dias %}<div class="tb-dia" style="height: {{ d.pct }}%" title="{{ d.fecha.strftime('%d/%m') }}: {{ d.n }}"></div>{% endfor %}
+  </div>
+  <div class="tb-ejes"><span>{{ desde.strftime('%d/%m') }}</span><span>{{ hasta.strftime('%d/%m') }}</span></div>
+</div>
+
+<div class="row g-3">
+  {{ barras('Clasificación de riesgo', 'bi-activity', t.riesgo) }}
+  {{ barras('Destino en sala', 'bi-hospital', t.destino) }}
+  {{ barras('Egreso de la sala', 'bi-box-arrow-right', t.egreso) }}
+  {{ barras('Medio de llegada', 'bi-truck', t.llegada) }}
+  {{ barras('Motivo de consulta', 'bi-chat-left-text', t.motivo) }}
+  {{ barras('Diagnósticos principales (CIE-10)', 'bi-clipboard2-pulse', t.diagnostico) }}
+  {{ barras('Aseguradora', 'bi-shield-check', t.seguro) }}
+</div>
+{% endblock %}

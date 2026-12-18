@@ -218,6 +218,14 @@ CAMPOS_MEDICO_TEXTO = [
 
 CAMPOS_MEDICO_LISTA = ["motivos", "origen", "labs", "imagenes", "procedimientos"]
 
+# Datos personales que auditoría/gerencia completan al corregir una historia firmada
+CAMPOS_PERSONALES_CORRECCION = [
+    ("documento", "Cédula / Pasaporte / NUI"), ("nombre", "Nombre completo"), ("apodo", "Apodo"),
+    ("sexo", "Sexo"), ("fecha_nacimiento", "Fecha de nacimiento"), ("edad", "Edad"),
+    ("aseguradora", "Aseguradora"), ("nss", "NSS"), ("telefono", "Teléfono"),
+    ("nacionalidad", "Nacionalidad"), ("direccion", "Dirección"),
+]
+
 # Nombres legibles para la bitácora de correcciones
 ETIQUETAS_CAMPOS = {
     "motivos": "motivo de consulta", "motivo_otro": "motivo de consulta (otro)",
@@ -234,6 +242,7 @@ ETIQUETAS_CAMPOS = {
     "especialidad": "especialidad", "especialista": "especialista", "destino": "destino",
     "referido_a": "referido a", "observaciones": "observaciones",
 }
+ETIQUETAS_CAMPOS.update({k: n.lower() for k, n in CAMPOS_PERSONALES_CORRECCION})
 ETIQUETAS_CAMPOS.update({k: "examen físico: " + str(n).lower() for k, n, _ in EXAMEN_FISICO})
 
 # Personal que se copia de la última visita del mismo documento
@@ -1427,6 +1436,7 @@ def corregir_firmada(hc_id):
             "hc_medico.html", hc=hc, d=d, gcs_total=_gcs_total(d),
             puede_firmar=False, ia_activa=IA.configurada(), comentarios_abiertos=[],
             modo_correccion=True, motivo_correccion=motivo,
+            CAMPOS_PERSONALES_CORRECCION=CAMPOS_PERSONALES_CORRECCION,
             faltas_glosa=_faltas_glosa(hc, _datos(hc)),
             ETIQUETA_FALTA=ETIQUETA_FALTA, GRUPOS_FALTA=GRUPOS_FALTA,
             **_ctx_catalogos()
@@ -1438,6 +1448,15 @@ def corregir_firmada(hc_id):
     motivo = (request.form.get("motivo_correccion") or "").strip()[:500]
     antes = _datos(hc)
     _aplicar_medico(hc, request.form)
+    # Datos personales del paciente que faltaron en la admisión (evita glosas)
+    d = _datos(hc)
+    for k, _ in CAMPOS_PERSONALES_CORRECCION:
+        if k in request.form:
+            d[k] = (request.form.get(k) or "").strip()[:200]
+    d["nombre"] = d.get("nombre") or antes.get("nombre") or hc.paciente_nombre or ""
+    _set_datos(hc, d)
+    hc.paciente_nombre = (d["nombre"] or hc.paciente_nombre)[:200]
+    hc.paciente_documento = (d.get("documento") or "")[:40] or None
     despues = _datos(hc)
     cambios = _campos_cambiados(antes, despues)
 

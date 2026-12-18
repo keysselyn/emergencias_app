@@ -109,6 +109,28 @@
           <div class="form-text">Confirma que usted hace la corrección.</div>
         </div>
       </div>
+      <details class="mt-3" {% if faltas_glosa|select('in', ['documento', 'nss'])|list %}open{% endif %}>
+        <summary class="fw-semibold small"><i class="bi bi-person-vcard me-1"></i>Datos personales del paciente</summary>
+        <div class="row g-2 mt-1">
+          {% for k, etiqueta in CAMPOS_PERSONALES_CORRECCION %}
+          {% set v = d.get(k) or (hc.paciente_documento if k == 'documento' else '') or '' %}
+          <div class="{{ 'col-md-8 col-12' if k == 'direccion' else ('col-md-5 col-12' if k == 'nombre' else 'col-md-3 col-6') }}">
+            <label class="form-label small mb-0 {% if k in faltas_glosa %}text-danger fw-semibold{% endif %}" for="corr_{{ k }}">{{ etiqueta }}{% if k in faltas_glosa %} · falta{% endif %}</label>
+            {% if k == 'sexo' %}
+            <select class="form-select" id="corr_sexo" name="sexo">
+              <option value=""></option>
+              <option value="M" {% if v == 'M' %}selected{% endif %}>Masculino</option>
+              <option value="F" {% if v == 'F' %}selected{% endif %}>Femenino</option>
+            </select>
+            {% else %}
+            <input class="form-control {% if k in faltas_glosa %}border-danger{% endif %}" id="corr_{{ k }}" name="{{ k }}" maxlength="200"
+                   {% if k == 'fecha_nacimiento' %}type="date"{% endif %}{% if k == 'nombre' %} required{% endif %} value="{{ v }}">
+            {% endif %}
+          </div>
+          {% endfor %}
+        </div>
+      </details>
+      </div>
     </div>
   </div>
 {% endif %}

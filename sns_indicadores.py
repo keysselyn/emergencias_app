@@ -1020,3 +1020,115 @@ def configurar():
     db.session.commit()
     flash("Configuración del SNS guardada.", "success")
     return redirect(url_for("sns.lista"))
+
+
+# ======================================================================
+#   TABLERO (lo que ya se subió al SNS)
+# ======================================================================
+COLOR_RIESGO = {1: "#3b82f6", 2: "#22c55e", 3: "#eab308", 4: "#f97316", 5: "#ef4444"}
+
+
+def _ts_local(s):
+    """'2026-12-04T12:10:00.000Z' (UTC) → datetime local sin zona."""
+    if not s:
+        return None
+    try:
+        dt = datetime.fromisoformat(str(s).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return dt.astimezone(TZ_LOCAL).replace(tzinfo=None) if dt.tzinfo else dt
+
+
+def _minutos(a, b):
+    return (b - a).total_seconds() / 60 if a and b and b >= a else None
+
+
+def _barras(conteo: dict, nombres: dict, top: int | None = None, colores: dict | None = None,
+            orden: list | None = None) -> list:
+    filas = ([(k, conteo[k]) for k in orden if conteo.get(k)] if orden
+             else sorted(conteo.items(), key=lambda kv: -kv[1]))
+    if top:
+        filas = filas[:top]
+    mayor = max((n for _, n in filas), default=0) or 1
+    return [{"nombre": nombres.get(k, str(k)), "n": n, "pct": round(n * 100 / mayor),
+             "color": (colores or {}).get(k)} for k, n in filas]
+
+
+def resumen_tablero(payloads: list, cat: dict, desde, hasta) -> dict:
+    """Indicadores de lo subido entre ``desde`` y ``hasta`` (fechas, por la llegada)."""
+    from collections import Counter
+
+    def nombres(clave, id_, na):
+        return {x[id_]: x[na] for x in cat.get(clave) or []}
+
+    otros = {98: "Otro motivo", 99: "Otro motivo"}
+    filas = []
+    for p in payloads:
+        lleg = _ts_local(p.get("arrival_ts"))
+        if lleg and desde <= lleg.date() <= hasta:
+            filas.append((p, lleg))
+
+    por_dia = Counter(l.date() for _, l in filas)
+    dias = (hasta - desde).days + 1
+    serie = [desde + timedelta(days=i) for i in range(dias)]
+    mayor_dia = max(por_dia.values(), default=0) or 1
+
+    def prom(vals):
+        vals = [v for v in vals if v is not None]
+        return sum(vals) / len(vals) if vals else None
+
+    a_triaje = prom(_minutos(l, _ts_local(p.get("triage_beg_ts"))) for p, l in filas)
+    triaje = prom(_minutos(_ts_local(p.get("triage_beg_ts")), _ts_local(p.get("triage_end_ts"))) for p, _ in filas)
+    estancia = prom(_minutos(l, _ts_local(p.get("discharge_ts"))) for p, l in filas)
+
+    motivos = Counter()
+    for p, _ in filas:
+        motivos[99 if p.get("rsn_id") in (98, 99) else p.get("rsn_id")] += 1
+
+    return {
+        "total": len(filas),
+        "por_dia_prom": round(len(filas) / dias, 1) if dias else 0,
+        "a_triaje": a_triaje,
+        "triaje": triaje,
+        "estancia": estancia,
+        "dias": [{"fecha": d, "n": por_dia.get(d, 0), "pct": round(por_dia.get(d, 0) * 100 / mayor_dia)} for d in serie],
+        "riesgo": _barras(Counter(p.get("risk_id") for p, _ in filas), nombres("risks", "risk_id", "risk_na"),
+                          colores=COLOR_RIESGO, orden=[5, 4, 3, 2, 1]),
+        "destino": _barras(Counter(p.get("dest_id") for p, _ in filas), nombres("destinations", "dest_id", "dest_na")),
+        "egreso": _barras(Counter(p.get("disc_id") for p, _ in filas), nombres("discharge", "disc_id", "disc_na")),
+        "llegada": _barras(Counter(p.get("trans_id") for p, _ in filas), nombres("transportation", "trans_id", "trans_ty")),
+        "motivo": _barras(motivos, {**nombres("reasons", "rsn_id", "rsn_na"), **otros}, top=10),
+        "diagnostico": _barras(Counter(p.get("diag_pri_cd") for p, _ in filas if p.get("diag_pri_cd")),
+                               {k: f"{k} · {v}" for k, v in nombres("diag_primary", "diag_pri_cd", "diag_pri_na").items()},
+                               top=10),
+        "seguro": _barras(Counter(p.get("ins_id") for p, _ in filas), nombres("insurers", "ins_id", "ins_na"), top=8),
+    }
+
+
+@bp.route("/tablero")
+@login_required
+def tablero():
+    _requiere_sns()
+    hoy = now_local_naive().date()
+    try:
+        dias = max(1, min(int(request.args.get("dias", 60)), 366))
+    except ValueError:
+        dias = 60
+    desde, hasta = hoy - timedelta(days=dias - 1), hoy
+    nombre = (request.args.get("hospital") or None) if current_user.is_admin else current_user.hospital
+    q = SnsEnvio.query.filter(SnsEnvio.estado.in_(("enviado", "manual")), SnsEnvio.payload.isnot(None))
+    if nombre:
+        q = q.filter(SnsEnvio.hospital == nombre)
+    payloads = []
+    for (texto,) in q.with_entities(SnsEnvio.payload).all():
+        try:
+            payloads.append(json.loads(texto))
+        except (TypeError, ValueError):
+            continue
+    return render_template(
+        "sns_tablero.html",
+        t=resumen_tablero(payloads, catalogos(), desde, hasta),
+        dias=dias, desde=desde, hasta=hasta, hospital=nombre,
+        hospitales=[h.nombre for h in Hospital.query.filter_by(activo=True).order_by(Hospital.nombre)]
+        if current_user.is_admin else [],
+    )
